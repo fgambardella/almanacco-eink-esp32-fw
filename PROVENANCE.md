@@ -4,6 +4,26 @@ Il firmware di Almanacco è scritto **senza consultare il codice di altri proget
 
 Questo file si aggiorna a ogni versione.
 
+## v0.2.0 "WiFi e pagina di configurazione" (21 novembre 2026)
+
+**Implementazione**: Claude Code (modello Claude Opus 5.5, Anthropic), in una sessione nuova, sotto la supervisione di Flavio Gambardella, a partire dalla specifica [docs/specs/almanacco-spec-fw-v0.2-wifi.md](docs/specs/almanacco-spec-fw-v0.2-wifi.md). Nessun progetto di calendario e-ink (in particolare `kristiantm/eink-family-calendar-esp32`, il suo tutorial e il suo portale) è stato cercato, aperto o consultato. Nessuna libreria esterna per WiFi o portale (niente WiFiManager o simili). In questa sessione non sono state aperte pagine web di documentazione: le fonti sono le intestazioni, i sorgenti e gli esempi ufficiali installati da PlatformIO in `~/.platformio/packages`, più la conoscenza generale del modello sulla documentazione ufficiale di Arduino-ESP32, ESP-IDF e MDN. Le API sono state verificate sulle intestazioni installate e con una compilazione riuscita.
+
+### Fonti consultate
+
+| Fonte | Cosa è stato usato | Link | Licenza |
+| --- | --- | --- | --- |
+| Specifica Almanacco v0.2 | Comportamento, testi, costanti, criteri | `docs/specs/almanacco-spec-fw-v0.2-wifi.md` | del progetto |
+| Core Arduino-ESP32 3.3.12, libreria `WiFi` (`WiFiAP.h`, `AP.cpp`, `WiFiSTA.h`, `STA.cpp`, `WiFiScan.h`, `WiFiGeneric.h`) | `softAP()`, `softAPConfig()`, `AP.enableDhcpCaptivePortal()`, `scanNetworks(true)`/`scanComplete()`, `persistent()`, `setAutoReconnect()`, gestione dei tentativi interni dopo il primo fallimento | https://github.com/espressif/arduino-esp32 (copia installata da PlatformIO) | LGPL-2.1 |
+| Core Arduino-ESP32 3.3.12, libreria `Network` (`NetworkEvents.h`, `NetworkManager.cpp`) | Eventi `ARDUINO_EVENT_WIFI_STA_*` e `ARDUINO_EVENT_WIFI_AP_*`, motivo di disconnessione; comportamento di `hostByName()` (motivo per cui il passo DNS usa direttamente lwIP) | come sopra | LGPL-2.1 |
+| Core Arduino-ESP32 3.3.12, librerie `DNSServer` (con l'esempio `CaptivePortal`) e `WebServer` (`WebServer.h`, `Parsing.cpp`) | DNS "pigliatutto", reindirizzamento 302 delle richieste sconosciute, `on()`, `onNotFound()`, `arg()`, `hostHeader()`, `send_P()`; verifica che con il log "verbose" `Parsing.cpp` stampa il corpo delle richieste | come sopra | LGPL-2.1 |
+| Core Arduino-ESP32 3.3.12, libreria `NetworkClientSecure` (con l'esempio `WiFiClientSecureBuiltinCACertBundle`) | `useBuiltinCACertBundle()`, `setHandshakeTimeout()`, `connect(host, port, timeout)`, `lastError()` | come sopra | LGPL-2.1 / Apache-2.0 |
+| Core Arduino-ESP32 3.3.12, libreria `Preferences` | `begin()`, `isKey()`, `getString()`/`putString()`, `getUShort()`/`putUShort()` | come sopra | LGPL-2.1 |
+| ESP-IDF 5.5.5 (intestazioni e `sdkconfig` installati da PlatformIO: `esp_wifi_types_generic.h`, `esp_random.h`, `lwip/dns.h`, `lwip/tcpip.h`, `esp_crt_bundle.h`) | Codici `WIFI_REASON_*`; `esp_random()` (casuale vero con la radio accesa); `dns_gethostbyname_addrtype()`, `dns_clear_cache()`, `LOCK_TCPIP_CORE()`; presenza del bundle completo dei certificati (`CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL`) | https://docs.espressif.com/projects/esp-idf/en/stable/esp32/ | Apache-2.0 (lwIP: BSD-3-Clause) |
+| GxEPD2 1.6.9 (`GxEPD2_EPD.cpp`), già elencata per la v0.1 | Verifica che `end()` chiude il bus SPI, quindi `SPI.begin()` con i nostri pin va ripetuto a ogni schermata | https://github.com/ZinggJM/GxEPD2 | GPL-3.0 |
+| Adafruit GFX Library 1.13.0, già elencata per la v0.1 | Font `FreeMonoBold18pt7b`, `FreeSansBold18pt7b`, `FreeSans12pt7b` | https://github.com/adafruit/Adafruit-GFX-Library | BSD-2-Clause (font: GNU FreeFont, GPL-3.0 con eccezione per i font) |
+| HTML, CSS e JavaScript della pagina | Conoscenza generale del modello su MDN: `fetch`, `URLSearchParams`, `TextEncoder`, `textContent`, `prefers-color-scheme`, `aria-live` | https://developer.mozilla.org | CC-BY-SA 2.5 (documentazione) |
+| `https://www.google.com/generate_204` | Verifica che risponde 204: richiesta di prova fatta il 21/11/2026 con `curl` | n/d | n/d |
+
 ## v0.1.3 (18 novembre 2026)
 
 Esito "troppo breve" del refresh completo, per evitare falsi "Refresh completo" con il pin BUSY scollegato (costante `EPD_FULL_REFRESH_MIN_MS`), richiesto da Flavio Gambardella dopo misure al banco. **Nessuna nuova fonte.** La soglia di 1000 ms viene dai tempi misurati da Flavio con la diagnostica seriale di GxEPD2 1.6.9, già elencata per la v0.1. Nessun progetto di calendario e-ink è stato consultato.

@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Flavio Gambardella
 
-// Pin, rotazione e costanti hardware di Almanacco.
+// Pin, rotazione e tutte le costanti di Almanacco.
 //
 // Tutto ciò che dipende dal cablaggio o dal pannello sta qui: se cambi un
-// collegamento sulla breadboard, cambi una riga sola in questo file.
+// collegamento sulla breadboard, cambi una riga sola in questo file. Dalla
+// v0.2 qui stanno anche le costanti del WiFi, del portale di configurazione
+// e della prova di connettività, così ogni durata e ogni timeout si cambia
+// in un posto solo.
 
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 
 // --- Collegamenti tra LOLIN D32 e Waveshare e-Paper Driver HAT -------------
@@ -77,3 +81,84 @@ constexpr uint32_t SERIAL_BAUD = 115200;
 // quindi aspettiamo comunque questo tempo per dare al monitor modo di
 // collegarsi dopo un reset.
 constexpr uint32_t SERIAL_WAIT_MS = 2000;
+
+// --- Hotspot della cornice -------------------------------------------------
+
+// Nome dell'hotspot: prefisso + ultime quattro cifre esadecimali del MAC
+// (quello stampato in seriale all'avvio), per distinguere due cornici vicine.
+constexpr const char* AP_SSID_PREFIX = "Almanacco-";
+
+// Indirizzo della cornice sulla rete dell'hotspot. 192.168.4.1 è anche il
+// valore predefinito del core Arduino-ESP32: lo fissiamo comunque perché è
+// scritto sul display e deve funzionare sempre.
+constexpr uint8_t AP_IP[4] = {192, 168, 4, 1};
+
+// Lunghezza della password dell'hotspot. WPA2 richiede almeno 8 caratteri.
+constexpr size_t AP_PASS_LEN = 8;
+
+// Alfabeto della password dell'hotspot: minuscole e cifre senza i caratteri
+// che si confondono leggendo il display (0/o, 1/l/i). 31 simboli su 8
+// posizioni sono circa 39 bit: basta per un hotspot acceso pochi minuti.
+constexpr const char* AP_PASS_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+
+// Canale radio di partenza dell'hotspot. Quando la cornice si collega alla
+// rete di casa (AP+STA) la radio è una sola, quindi l'hotspot si sposta sul
+// canale del router (§5.4.7 della specifica).
+constexpr int AP_CHANNEL = 1;
+
+// Numero massimo di dispositivi collegati all'hotspot nello stesso momento.
+constexpr int AP_MAX_CLIENTS = 4;
+
+// --- Spegnimento dell'hotspot (§5.3) ---------------------------------------
+
+// Senza attività per questo tempo l'hotspot si spegne. Stampato anche sul
+// display (in minuti interi), quindi conviene un multiplo di 60 000.
+constexpr uint32_t AP_IDLE_TIMEOUT_MS = 2UL * 60UL * 1000UL;
+
+// Tetto massimo dall'apertura dell'hotspot, attività o no: evita che un
+// telefono dimenticato con la pagina aperta tenga la radio accesa per ore.
+constexpr uint32_t AP_MAX_ON_MS = 15UL * 60UL * 1000UL;
+
+// Ogni quanto la seriale ricorda tra quanto si spegne l'hotspot.
+constexpr uint32_t AP_STATUS_LOG_INTERVAL_MS = 30UL * 1000UL;
+
+// --- Pagina di configurazione ----------------------------------------------
+
+// Ogni quanto la pagina aperta invia il segnale di presenza: ben sotto
+// AP_IDLE_TIMEOUT_MS, così chi sta scrivendo la password non viene interrotto.
+constexpr uint32_t PORTAL_HEARTBEAT_MS = 20UL * 1000UL;
+
+// Ogni quanto la pagina chiede lo stato durante il collegamento e la scansione.
+constexpr uint32_t PORTAL_POLL_MS = 2UL * 1000UL;
+
+// Per quanto la pagina mostra l'esito riuscito prima che l'hotspot si spenga.
+constexpr uint32_t PORTAL_RESULT_SHOW_MS = 10UL * 1000UL;
+
+// Soglie (in dBm) per descrivere a parole il segnale delle reti trovate.
+// -60 dBm o più: ottimo; fino a -72 dBm: buono; sotto: debole. Sotto i
+// -80 dBm circa il collegamento dell'ESP32 diventa spesso instabile.
+constexpr int8_t RSSI_EXCELLENT_DBM = -60;
+constexpr int8_t RSSI_GOOD_DBM = -72;
+
+// --- Prova di connettività (§5.5) ------------------------------------------
+
+// Passi 1 e 2 insieme: associazione al router e indirizzo IP dal DHCP.
+// Un router domestico di solito risponde in 2-5 s; 20 s coprono anche un
+// router lento o un segnale debole.
+constexpr uint32_t CHECK_WIFI_TIMEOUT_MS = 20UL * 1000UL;
+
+// Passo 3: risoluzione del nome. lwIP da solo riproverebbe per più tempo:
+// fissiamo noi il limite per avere una misura confrontabile tra le prove.
+constexpr uint32_t CHECK_DNS_TIMEOUT_MS = 5UL * 1000UL;
+
+// Passo 4: connessione TCP, scambio TLS con verifica del certificato e
+// risposta HTTP. Il TLS sull'ESP32 classico richiede da solo circa 1 s.
+constexpr uint32_t CHECK_HTTPS_TIMEOUT_MS = 10UL * 1000UL;
+
+// Indirizzo della prova HTTPS. Risponde 204 (nessun contenuto) quando c'è
+// internet: verificato il 21/11/2026. Risposta piccola, quindi poco tempo
+// di radio accesa.
+constexpr const char* CHECK_HOST = "www.google.com";
+constexpr uint16_t CHECK_HTTPS_PORT = 443;
+constexpr const char* CHECK_PATH = "/generate_204";
+constexpr int CHECK_EXPECTED_STATUS = 204;

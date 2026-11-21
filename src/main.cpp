@@ -1,38 +1,40 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Flavio Gambardella
 
-// Almanacco firmware v0.1.3 "Hello world".
+// Almanacco firmware v0.2.0 "WiFi e pagina di configurazione".
 //
-// Prova al banco di scheda, driver board, display e cablaggio: accende la
-// driver board, scrive "Hello, world!", la spegne e mette l'ESP32 in deep
-// sleep. Il ciclo riparte solo con il tasto RESET o una nuova alimentazione.
+// A ogni accensione o reset la cornice apre un hotspot protetto con una
+// pagina di configurazione in italiano, con le istruzioni sul display.
+// Riceve nome e password della rete di casa, li prova in quattro passi
+// misurati (associazione, IP, DNS, HTTPS) e li salva solo se nome e
+// password sono giusti. Poi mostra l'esito sul display, spegne la driver
+// board e va in deep sleep fino al prossimo RESET.
 //
 // Compilato con ALMANACCO_CLEAR_SCREEN (ambiente lolin_d32_clear) diventa la
-// "modalità pulizia schermo": stessa sequenza, ma il display viene riportato
-// tutto a bianco, da fare prima di lasciare il pannello inutilizzato a lungo.
+// "modalità pulizia schermo": riporta il display tutto a bianco, senza
+// accendere il WiFi, da fare prima di lasciare il pannello inutilizzato a
+// lungo.
 
 #include <Arduino.h>
-#include <SPI.h>
-#include <GxEPD2_BW.h>
-#include <Fonts/FreeSans12pt7b.h>
-#include <Fonts/FreeSansBold24pt7b.h>
 #include <esp_mac.h>
 #include <esp_sleep.h>
 #include <esp_system.h>
 
+#ifndef ALMANACCO_CLEAR_SCREEN
+#include <WiFi.h>
+
+#include "connectivity_check.h"
+#include "settings.h"
+#include "wifi_portal.h"
+#endif
+
 #include "board_pins.h"
 #include "display_power.h"
+#include "screens.h"
 
 namespace {
 
-constexpr const char* kFirmwareBanner = "Almanacco firmware v0.1.3 hello-world";
-
-// Display bianco/nero 800x480 con controller GDEW075T7 (Waveshare 7.5" V2).
-// Il secondo parametro del template è l'altezza del buffer in RAM: con
-// l'altezza intera l'immagine sta tutta in memoria (800x480 / 8 = 48 000
-// byte) e viene inviata al pannello in un colpo solo.
-GxEPD2_BW<GxEPD2_750_T7, GxEPD2_750_T7::HEIGHT> display(
-    GxEPD2_750_T7(PIN_EPD_CS, PIN_EPD_DC, PIN_EPD_RST, PIN_EPD_BUSY));
+constexpr const char* kFirmwareBanner = "Almanacco firmware v0.2.0 wifi-config";
 
 const char* resetReasonText(esp_reset_reason_t reason) {
   switch (reason) {
@@ -77,146 +79,27 @@ void printBootInfo() {
                 static_cast<int>(reason));
 }
 
-void initDisplay() {
-  // Il bus SPI va configurato con i nostri pin prima di inizializzare il
-  // display: altrimenti la libreria userebbe i pin SPI predefiniti dell'ESP32
-  // (18 e 23), che sulla nostra breadboard non sono collegati.
-  SPI.begin(PIN_EPD_SCK, PIN_EPD_MISO, PIN_EPD_MOSI, PIN_EPD_CS);
-
-  // Parametri di init:
-  // - SERIAL_BAUD: attiva la diagnostica seriale di GxEPD2 (stampa i tempi
-  //   di attesa del pin BUSY e gli eventuali "Busy Timeout!");
-  // - true: primo avvio dopo un'accensione, quindi serve un refresh completo;
-  // - EPD_RESET_PULSE_MS: durata dell'impulso su RST (vedi board_pins.h);
-  // - false: RST pilotato normalmente (alto/basso), come vuole la driver HAT.
-  display.init(SERIAL_BAUD, true, EPD_RESET_PULSE_MS, false, SPI,
-               SPISettings(EPD_SPI_HZ, MSBFIRST, SPI_MODE0));
-  display.setRotation(EPD_ROTATION);
-}
-
-#ifdef ALMANACCO_CLEAR_SCREEN
-
-// Modalità pulizia schermo: tutto il pannello bianco, senza bordo né testo.
-// Il refresh completo che segue pilota ogni pixel, quindi cancella anche
-// eventuali tracce lasciate dalle immagini precedenti.
-void drawBlank() {
-  display.setFullWindow();
-  display.fillScreen(GxEPD_WHITE);
-}
-
-#else
-
-// Scrive una riga di testo centrata orizzontalmente, con la linea di base
-// (il "rigo" su cui poggiano le lettere) all'altezza baselineY.
-void drawCentered(const char* text, int16_t baselineY) {
-  int16_t x1 = 0;
-  int16_t y1 = 0;
-  uint16_t w = 0;
-  uint16_t h = 0;
-  display.getTextBounds(text, 0, 0, &x1, &y1, &w, &h);
-  const int16_t x = (display.width() - static_cast<int16_t>(w)) / 2 - x1;
-  display.setCursor(x, baselineY);
-  display.print(text);
-}
-
-void drawHelloWorld() {
-  const int16_t w = display.width();
-  const int16_t h = display.height();
-
-  display.setFullWindow();
-  display.fillScreen(GxEPD_WHITE);
-
-  // Bordo nero di 2 px a 4 px dai margini: se si vede intero su tutti e
-  // quattro i lati, tutta l'area attiva del pannello viene pilotata.
-  display.drawRect(4, 4, w - 8, h - 8, GxEPD_BLACK);
-  display.drawRect(5, 5, w - 10, h - 10, GxEPD_BLACK);
-
-  display.setTextColor(GxEPD_BLACK);
-
-  display.setFont(&FreeSansBold24pt7b);
-  drawCentered("Hello, world!", h / 2 - 20);
-
-  display.setFont(&FreeSans12pt7b);
-  drawCentered("Almanacco - firmware v0.1", h / 2 + 50);
-  drawCentered("Display 800x480 B/N", h / 2 + 90);
-  // Il numero del pin viene da board_pins.h, così resta giusto se cambia.
-  char pwrLine[24];
-  snprintf(pwrLine, sizeof(pwrLine), "PWR su GPIO %d", PIN_EPD_PWR);
-  drawCentered(pwrLine, h / 2 + 130);
-}
-
-#endif  // ALMANACCO_CLEAR_SCREEN
-
-// Il controller tiene BUSY basso mentre lavora. Se dopo un'operazione è
-// ancora basso, la libreria ha smesso di aspettare per timeout.
-bool displayStillBusy() {
-  return digitalRead(PIN_EPD_BUSY) == LOW;
-}
-
-// I tre esiti possibili di un refresh completo.
-enum class RefreshOutcome {
-  kOk,           // riuscito
-  kBusyTimeout,  // BUSY ancora basso alla fine: la libreria è andata in timeout
-  kTooShort,     // BUSY libero, ma il refresh è durato troppo poco per essere vero
-};
-
-// Unico punto in cui si decide l'esito del refresh. BUSY va letto una volta
-// sola, subito dopo il refresh: da qui in poi tutti i messaggi usano questo
-// esito, così non possono contraddirsi.
-RefreshOutcome classifyRefresh(uint32_t refreshMs) {
-  if (displayStillBusy()) {
-    return RefreshOutcome::kBusyTimeout;
-  }
-  // Con BUSY scollegato il pin flottante può sembrare subito "libero": le
-  // attese finiscono in un attimo e il refresh pare riuscito anche se il
-  // pannello non ha ridisegnato nulla (vedi EPD_FULL_REFRESH_MIN_MS).
-  if (refreshMs < EPD_FULL_REFRESH_MIN_MS) {
-    return RefreshOutcome::kTooShort;
-  }
-  return RefreshOutcome::kOk;
-}
-
-void printRefreshResult(RefreshOutcome outcome, uint32_t refreshMs) {
-  const unsigned long ms = static_cast<unsigned long>(refreshMs);
-  switch (outcome) {
-    case RefreshOutcome::kOk:
-      Serial.printf("Refresh completo: %lu ms\n", ms);
-      break;
-    case RefreshOutcome::kBusyTimeout:
-      Serial.printf("Refresh NON riuscito: timeout BUSY (durata %lu ms)\n", ms);
-      break;
-    case RefreshOutcome::kTooShort:
-      Serial.printf(
-          "Refresh NON verificato: durata %lu ms, troppo breve (minimo atteso %lu ms)\n",
-          ms, static_cast<unsigned long>(EPD_FULL_REFRESH_MIN_MS));
-      break;
-  }
-}
-
-// Lista di controllo stampata in caso di errore. Dice quale dei due casi si
-// è verificato e mette per primo il controllo più probabile.
-void printErrorChecklist(RefreshOutcome outcome) {
-  if (outcome == RefreshOutcome::kTooShort) {
-    Serial.println("ERRORE: refresh troppo breve, il pin BUSY probabilmente non e' collegato.");
-    Serial.println("Controlla, a scheda scollegata:");
-    Serial.printf("  - BUSY collegato a GPIO %d?\n", PIN_EPD_BUSY);
-    Serial.printf("  - PWR alto? Il pin PWR della driver board e' su GPIO %d?\n", PIN_EPD_PWR);
-  } else {
-    Serial.println("ERRORE: il display non ha risposto (timeout del pin BUSY).");
-    Serial.println("Controlla, a scheda scollegata:");
-    Serial.printf("  - PWR alto? Il pin PWR della driver board e' su GPIO %d?\n", PIN_EPD_PWR);
-    Serial.printf("  - BUSY collegato a GPIO %d?\n", PIN_EPD_BUSY);
-  }
-  Serial.println("  - VCC sul pin 3V della D32 (non 5V/USB)?");
-  Serial.println("  - Cavo a 9 poli inserito bene sulla driver board?");
-  Serial.println("  - Cavo piatto del pannello inserito a fondo, blocchetto chiuso?");
+// Chiusura (§5.6): radio spenta, driver board spenta e bloccata, deep sleep
+// senza sorgenti di risveglio.
+[[noreturn]] void sleepForever() {
+#ifndef ALMANACCO_CLEAR_SCREEN
+  WiFi.mode(WIFI_OFF);
+  Serial.println("WiFi spento");
+#endif
+  // La driver board è già spenta alla fine di ogni schermata; qui il pin
+  // PWR viene bloccato basso per tutta la durata del deep sleep.
+  display_power::holdOffDuringSleep();
+  Serial.println("Deep sleep: premi RESET per ripetere");
+  Serial.flush();  // aspetta che l'ultimo messaggio sia uscito dalla seriale
+  esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+  esp_deep_sleep_start();
 }
 
 }  // namespace
 
 void setup() {
-  // Se arriviamo da un deep sleep, PWR è ancora bloccato basso: lo
-  // sblocchiamo subito, prima di qualsiasi altro uso del pin.
+  // 2. Se arriviamo da un deep sleep, PWR è ancora bloccato basso: lo
+  //    sblocchiamo subito, prima di qualsiasi altro uso del pin.
   display_power::releaseHold();
 
   // 1. Seriale.
@@ -224,59 +107,42 @@ void setup() {
   delay(SERIAL_WAIT_MS);
   Serial.println();
   printBootInfo();
+
 #ifdef ALMANACCO_CLEAR_SCREEN
   Serial.println("Modalita' pulizia schermo: il display verra' riportato a bianco");
-#endif
-
-  // 2. Accensione della driver board: senza PWR alto il pannello resta
-  //    spento anche con VCC collegato.
-  display_power::on();
-  Serial.println("PWR: driver board accesa");
-
-  // 3-4. Inizializzazione e orientamento.
-  initDisplay();
-
-  // 5-6. Disegno con refresh completo, misurandone la durata. In modalità
-  //      pulizia schermo il disegno è solo lo schermo tutto bianco.
-  //      display(false) = refresh completo: trasferisce l'immagine e aspetta
-  //      che il pannello abbia finito (il pin BUSY torna alto).
-  //      display(false) termina spegnendo i generatori di tensione del
-  //      pannello: se una qualsiasi di queste attese (accensione, refresh,
-  //      spegnimento) va in timeout, il pin BUSY resta basso. Un refresh
-  //      troppo breve, invece, indica di solito BUSY scollegato. L'esito si
-  //      decide una volta sola, qui, e vale sia per questa riga sia per il
-  //      messaggio di ERRORE più sotto: così non si contraddicono.
-#ifdef ALMANACCO_CLEAR_SCREEN
-  drawBlank();
+  screens::showBlank();
 #else
-  drawHelloWorld();
-#endif
-  const uint32_t refreshStart = millis();
-  display.display(false);
-  const uint32_t refreshMs = millis() - refreshStart;
-  const RefreshOutcome outcome = classifyRefresh(refreshMs);
-  printRefreshResult(outcome, refreshMs);
-
-  // 7. Spegnimento del display, eseguito anche in caso di errore: il
-  //    pannello non va mai lasciato alimentato senza un refresh in corso.
-  //    hibernate() spegne i generatori di tensione del pannello e mette il
-  //    controller in sonno profondo; poi end() mette in alta impedenza i pin
-  //    di controllo, così non spingono corrente nella driver board spenta.
-  display.hibernate();
-  display.end();
-  display_power::off();
-  Serial.println("PWR: driver board spenta");
-
-  if (outcome != RefreshOutcome::kOk) {
-    printErrorChecklist(outcome);
+  // 3. Impostazioni salvate. Il nome della rete si stampa, la password mai.
+  settings::Settings s = settings::load();
+  if (s.hasWifi()) {
+    Serial.printf("Rete salvata: %s\n", s.wifiSsid.c_str());
+  } else {
+    Serial.println("Nessuna rete salvata");
   }
 
-  // 8. Deep sleep senza sorgenti di risveglio.
-  display_power::holdOffDuringSleep();
-  Serial.println("Deep sleep: premi RESET per ripetere");
-  Serial.flush();  // aspetta che l'ultimo messaggio sia uscito dalla seriale
-  esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
-  esp_deep_sleep_start();
+  // 4. Radio accesa e password dell'hotspot (generata al primo avvio).
+  wifi_portal::startRadio(s);
+
+  // 5. Modalità portale dopo ogni accensione o reset, con o senza rete
+  //    salvata. Gli errori del display non la fermano (§6).
+  const wifi_portal::Outcome outcome = wifi_portal::run(s);
+
+  // L'ultima schermata deve dire il vero (§6): l'hotspot ora è spento,
+  // quindi la schermata 1 va sempre sostituita.
+  if (outcome.configured) {
+    screens::showResult(outcome.ssid, outcome.check);
+  } else if (s.hasWifi()) {
+    // Spegnimento per inattività o tetto con una rete salvata: si prova
+    // quella (§5.3).
+    const connectivity_check::Result result =
+        connectivity_check::run(s.wifiSsid.c_str(), s.wifiPass.c_str());
+    screens::showResult(s.wifiSsid, result);
+  } else {
+    screens::showNotConfigured();
+  }
+#endif
+
+  sleepForever();
 }
 
 void loop() {
