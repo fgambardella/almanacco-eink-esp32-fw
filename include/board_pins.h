@@ -113,7 +113,9 @@ constexpr int AP_MAX_CLIENTS = 4;
 
 // Senza attività per questo tempo l'hotspot si spegne. Stampato anche sul
 // display (in minuti interi), quindi conviene un multiplo di 60 000.
-constexpr uint32_t AP_IDLE_TIMEOUT_MS = 2UL * 60UL * 1000UL;
+// Era 2 minuti nella prima stesura: alla prova al banco del 21/11/2026
+// Flavio li ha trovati troppo pochi ("mettono ansia"), quindi 5.
+constexpr uint32_t AP_IDLE_TIMEOUT_MS = 5UL * 60UL * 1000UL;
 
 // Tetto massimo dall'apertura dell'hotspot, attività o no: evita che un
 // telefono dimenticato con la pagina aperta tenga la radio accesa per ore.

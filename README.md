@@ -100,7 +100,7 @@ Non alzare il livello di log del core a 5 (`CORE_DEBUG_LEVEL=5`, "verbose"): la 
 ### Spegnimento dell'hotspot
 
 - Conta come attività: un dispositivo che si collega all'hotspot, ogni richiesta alla pagina, il segnale di presenza che la pagina aperta invia ogni 20 s. Le richieste automatiche con cui il telefono controlla la connessione **non** contano, altrimenti un telefono collegato con la pagina chiusa terrebbe acceso l'hotspot.
-- Senza attività per **2 minuti** l'hotspot si spegne; comunque dopo **15 minuti** dall'apertura.
+- Senza attività per **5 minuti** l'hotspot si spegne; comunque dopo **15 minuti** dall'apertura.
 - Allo spegnimento: con una rete salvata la cornice fa la prova di connettività e mostra l'esito; senza rete salvata mostra "Configurazione non completata".
 
 ### Prova di connettività
@@ -141,7 +141,7 @@ Refresh completo: ~3300 ms
 PWR: driver board spenta
 Scansione: N reti trovate
 Hotspot: dispositivo collegato (1 collegati)
-Hotspot: si spegne tra 118 s senza attivita'
+Hotspot: si spegne tra 298 s senza attivita'
 ```
 
 Con i dati giusti, dopo "Salva e collega":

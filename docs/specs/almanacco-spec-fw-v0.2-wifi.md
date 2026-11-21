@@ -76,7 +76,7 @@ La driver board resta **accesa solo durante un refresh**. Per ogni schermata: PW
 ### 5.3 Spegnimento dell'hotspot per inattività
 
 - Conta come attività: un dispositivo che si collega all'hotspot, ogni richiesta alla pagina, un segnale di presenza che la pagina aperta invia ogni 20 s circa (così chi sta scrivendo la password non viene interrotto).
-- Senza attività per **2 minuti** l'hotspot si spegne. **Tetto massimo** di 15 minuti dall'apertura, attività o no. Entrambi i valori sono costanti in un solo file di configurazione.
+- Senza attività per **5 minuti** l'hotspot si spegne. **Tetto massimo** di 15 minuti dall'apertura, attività o no. Entrambi i valori sono costanti in un solo file di configurazione.
 - In seriale, una riga ogni 30 s: `Hotspot: si spegne tra N s senza attivita'` (solo ASCII), più una riga quando un dispositivo si collega o si scollega.
 - Allo spegnimento per inattività o tetto:
   - con una rete salvata: prova di connettività (§5.5), poi schermata 2;
@@ -140,7 +140,7 @@ Configura Almanacco
    (di solito si apre da sola)
 
 La rete Almanacco si spegne
-se non la usi per 2 minuti.
+se non la usi per 5 minuti.
 ```
 Il numero di minuti viene dalla costante.
 
@@ -203,9 +203,9 @@ src/
 4. Con un **nome di rete inesistente** scritto a mano: "rete non trovata".
 5. Con i dati giusti: la pagina mostra l'esito; la seriale mostra i quattro passi con i tempi e la riga riassuntiva; schermata 2 con `Internet: OK`; deep sleep.
 6. **Internet assente** (per esempio hotspot del telefono con i dati mobili spenti, oppure router scollegato dalla linea): credenziali salvate, schermata 2 con l'errore al passo DNS o HTTPS.
-7. Premendo RESET con una rete salvata: la pagina mostra "Rete salvata: <nome>"; lasciando passare 2 minuti senza toccare nulla, la cornice fa la prova e mostra la schermata 2.
-8. Dopo `pio run -t erase`, lasciando passare 2 minuti senza collegarsi: schermata 3.
-9. Con la pagina aperta e un campo in compilazione, l'hotspot **non** si spegne dopo 2 minuti; si spegne comunque al tetto di 15 minuti.
+7. Premendo RESET con una rete salvata: la pagina mostra "Rete salvata: <nome>"; lasciando passare 5 minuti senza toccare nulla, la cornice fa la prova e mostra la schermata 2.
+8. Dopo `pio run -t erase`, lasciando passare 5 minuti senza collegarsi: schermata 3.
+9. Con la pagina aperta e un campo in compilazione, l'hotspot **non** si spegne dopo 5 minuti; si spegne comunque al tetto di 15 minuti.
 10. In nessun caso la seriale mostra la password della rete di casa.
 11. Staccando l'USB dopo ogni prova, sul display resta l'ultima schermata, coerente con lo stato reale.
 
@@ -237,7 +237,29 @@ src/
 
 ## 11. Collaudo al banco
 
-*Da compilare dopo la prova.*
+Prova del 21/11/2026, eseguita da Flavio Gambardella con la guida di Claude Code. Firmware v0.2.0 con la tabella delle partizioni `min_spiffs.csv`. Ordine dei casi: 5, 3, 4, 7 con l'inattività a 2 minuti; poi 9, 6, 8 con l'inattività a 5 minuti. Banco: LOLIN D32 (ESP32-D0WD-V3 rev. 3.1, MAC `08:D1:F9:FD:03:60`, hotspot `Almanacco-0360`), batteria scollegata, alimentazione USB. Rete di casa: router 4G TP-Link `TP-Link_C68A`, canale 1, segnale tra -53 e -56 dBm. Telefono: iPhone. Refresh completo del display: 3340-3341 ms in tutte le schermate.
+
+| Caso §8 | Esito | Riga riassuntiva della seriale / note |
+| --- | --- | --- |
+| 1. Avvio dopo erase | OK | Schermata 1 e hotspot protetto da password visibili. La riga `Nessuna rete salvata` non è stata catturata: il monitor seriale si è aperto dopo l'avvio |
+| 2. Pagina | OK | Aperta da sola sull'iPhone; testi in italiano; 2 reti con il segnale a parole e in dBm |
+| 3. Password errata | OK | `Connettivita': ERRORE al passo associazione, password errata (assoc 3368 ms, totale 3370 ms)` (codice WiFi 15); niente salvato |
+| 4. Rete inesistente | OK | `Connettivita': ERRORE al passo associazione, rete non trovata (assoc 2869 ms, totale 2870 ms)` (codice WiFi 201); niente salvato |
+| 5. Dati giusti | OK | `Connettivita': OK (assoc 367 ms, IP 1530 ms, DNS 188 ms, HTTPS 2564 ms, totale 4656 ms)`; pagina con "Collegamento in corso…", esito, tempi e conto alla rovescia; schermata 2 con `Internet: OK` |
+| 6. Internet assente | OK | Dati mobili del router 4G disattivati dal suo pannello (l'hotspot dell'iPhone non si attiva con i dati spenti). `Connettivita': ERRORE al passo DNS, nome non risolto (assoc 369 ms, IP 1528 ms, DNS 5003 ms, totale 6906 ms)`; credenziali salvate; pagina "Rete salvata, ma internet non risponde"; schermata 2 con `Internet: errore (DNS)` |
+| 7. Rete salvata, nessuna attività | OK | Con l'inattività a 2 minuti: `Connettivita': OK (assoc 358 ms, IP 1530 ms, DNS 196 ms, HTTPS 3703 ms, totale 5799 ms)`; i casi 3 e 4 fatti prima non avevano toccato la rete salvata |
+| 8. Nessuna rete, nessuna attività | OK | Con l'inattività a 5 minuti: `Hotspot spento: inattivita'`, nessuna prova, schermata 3 |
+| 9. Pagina aperta | OK | L'hotspot non si è spento dopo 5 minuti (conto tra 281 e 300 s); spento al tetto di 15 minuti, poi prova della rete salvata: `Connettivita': OK (assoc 391 ms, IP 1537 ms, DNS 112 ms, HTTPS 2156 ms, totale 4208 ms)` |
+| 10. Password mai in seriale | OK | Non compare in nessuna delle seriali registrate |
+| 11. Stacco dell'USB | OK | Dopo il caso 8 la schermata 3 è rimasta sul display |
+
+**Osservazioni**
+
+- **Inattività da 2 a 5 minuti**: alla prova da utente 2 minuti "mettono ansia". Costante `AP_IDLE_TIMEOUT_MS` aggiornata, specifica e README di conseguenza.
+- **Cambio di canale (§5.4.7) non verificato**: il router è sul canale 1, lo stesso di partenza dell'hotspot, quindi il telefono non si è mai staccato dopo "Salva e collega". Da riprovare con un router su un altro canale.
+- **Tempi del passo HTTPS** tra 2156 e 3703 ms: è il passo più lungo e più variabile, da misurare più volte per la stima dei consumi (v0.3).
+- **Seriale durante il tetto massimo**: negli ultimi minuti la riga dice ancora `si spegne tra N s senza attivita'` anche se a decidere è il tetto. È il testo richiesto dal §5.3; eventuale miglioria in una revisione futura.
+- **Avviso di esptool sul quarzo** (`Detected crystal freq 41.01 MHz`): comparso in un solo caricamento su quattro, poi sempre 40 MHz. Imprecisione della stima di esptool; WiFi e seriale senza problemi.
 
 ## 12. Revisioni
 
@@ -245,5 +267,6 @@ src/
 | --- | --- | --- |
 | 0.2.0 | 21/11/2026 | Prima stesura |
 | 0.2.0 | 21/11/2026 | §2: tabella delle partizioni `min_spiffs.csv` (decisa durante l'implementazione) |
+| 0.2.0 | 21/11/2026 | §5.3, §6, §8: inattività dell'hotspot da 2 a 5 minuti, dopo la prima prova al banco (2 minuti mettono ansia) |
 
 ---
