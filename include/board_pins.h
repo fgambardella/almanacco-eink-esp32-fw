@@ -6,8 +6,8 @@
 // Tutto ciò che dipende dal cablaggio o dal pannello sta qui: se cambi un
 // collegamento sulla breadboard, cambi una riga sola in questo file. Dalla
 // v0.2 qui stanno anche le costanti del WiFi, del portale di configurazione
-// e della prova di connettività, così ogni durata e ogni timeout si cambia
-// in un posto solo.
+// e della prova di connettività, dalla v0.3 quelle dell'ora e del ciclo di
+// aggiornamento: ogni durata e ogni timeout si cambia in un posto solo.
 
 #pragma once
 
@@ -164,3 +164,63 @@ constexpr const char* CHECK_HOST = "www.google.com";
 constexpr uint16_t CHECK_HTTPS_PORT = 443;
 constexpr const char* CHECK_PATH = "/generate_204";
 constexpr int CHECK_EXPECTED_STATUS = 204;
+
+// --- Ora e NTP (§5.4 della specifica v0.3) ---------------------------------
+//
+// Fuso e server sono costanti, non impostazioni: il mercato è solo l'Italia.
+
+// Fuso italiano in formato POSIX: ora solare UTC+1 ("CET-1": in POSIX il
+// segno è invertito), ora legale UTC+2 ("CEST") dall'ultima domenica di
+// marzo alle 02:00 (M3.5.0) all'ultima domenica di ottobre alle 03:00
+// (M10.5.0/3). La libreria C ne ricava da sola i cambi d'ora di ogni anno.
+constexpr const char* TIME_ZONE_POSIX = "CET-1CEST,M3.5.0,M10.5.0/3";
+
+// Server NTP: il pool italiano come principale, Google come riserva. Il
+// client SNTP del core passa al secondo solo se il primo non si risolve o non
+// risponde (README, "Ora e NTP").
+constexpr const char* NTP_SERVER_PRIMARY = "it.pool.ntp.org";
+constexpr const char* NTP_SERVER_BACKUP = "time.google.com";
+
+// Attesa massima della risposta NTP a ogni veglia. Valore iniziale della
+// specifica: comprende il ritardo casuale di partenza del client SNTP (fino a
+// 5 s, fissato nella configurazione precompilata del core).
+constexpr uint32_t NTP_TIMEOUT_MS = 10UL * 1000UL;
+
+// --- Ciclo di aggiornamento (§5.4) -----------------------------------------
+//
+// Le costanti di un ciclo stanno in una struttura, così la funzione che
+// calcola il prossimo risveglio le riceve come parametro: le verifiche
+// automatiche dell'ambiente rapido (§5.4.1) la provano con quelle orarie.
+
+struct CycleTiming {
+  // Periodo degli aggiornamenti: la cornice si sveglia ai suoi multipli
+  // (ore piene, oppure minuti pari nella prova rapida).
+  uint32_t intervalS;
+  // Una veglia fino a questo tempo PRIMA di un multiplo vale come
+  // aggiornamento di quel multiplo: il timer del deep sleep può svegliare
+  // in anticipo, e un secondo sonno di pochi istanti sprecherebbe un ciclo.
+  uint32_t toleranceS;
+  // Sotto questo sonno si salta al multiplo successivo.
+  uint32_t minSleepS;
+  // Sonno fisso, senza allineamento, quando l'ora non è mai stata
+  // sincronizzata (non si sa che ore sono).
+  uint32_t fallbackSleepS;
+};
+
+// Ciclo reale: ogni ora piena, tolleranza 5 minuti, sonno minimo 60 s.
+constexpr CycleTiming HOURLY_TIMING = {60UL * 60UL, 5UL * 60UL, 60UL, 60UL * 60UL};
+
+// Prova rapida al banco (ambiente lolin_d32_fast): ogni 2 minuti, allineato
+// ai minuti pari, tolleranza 10 s, sonno minimo 20 s. Il sonno minimo resta
+// ben sopra la durata di una veglia (radio + refresh, circa 10 s).
+constexpr CycleTiming FAST_TIMING = {2UL * 60UL, 10UL, 20UL, 2UL * 60UL};
+
+// Le costanti in uso: le sceglie il flag ALMANACCO_FAST_CYCLE dell'ambiente.
+#ifdef ALMANACCO_FAST_CYCLE
+constexpr CycleTiming CYCLE_TIMING = FAST_TIMING;
+#else
+constexpr CycleTiming CYCLE_TIMING = HOURLY_TIMING;
+#endif
+
+// Ogni quanti risvegli la seriale stampa il blocco completo delle statistiche.
+constexpr uint32_t STATS_BLOCK_EVERY_WAKES = 6;

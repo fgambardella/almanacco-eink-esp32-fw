@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Flavio Gambardella
+
+// Stato del ciclo di aggiornamento in memoria RTC (§4.2 e §5.6 della
+// specifica v0.3).
+//
+// La memoria RTC è un piccolo blocco di RAM che resta alimentato durante il
+// deep sleep: è l'unico posto dove lo stato sopravvive da una veglia
+// all'altra senza scrivere nella flash. Si azzera con il tasto RESET,
+// all'accensione e dopo un caricamento del firmware (accettato, §10).
+
+#pragma once
+
+#include <stdint.h>
+
+#include "connectivity_check.h"
+
+namespace cycle_state {
+
+// Esito dell'ultimo tentativo: riuscito o passo fallito (testi del §6).
+enum class Outcome : uint8_t {
+  kNone = 0,          // nessun tentativo ancora
+  kOk,                // prova di connettività e NTP riusciti
+  kNetworkNotFound,   // rete non trovata
+  kWrongPassword,     // password errata
+  kNoRouterAnswer,    // associazione senza risposta entro il timeout
+  kAssociationOther,  // associazione rifiutata per un altro motivo (vedi wifiReason)
+  kNoIpAddress,       // nessun indirizzo IP
+  kDns,               // DNS
+  kHttps,             // HTTPS
+  kNoTime,            // ora non ricevuta
+};
+
+// Minimo, media e massimo di una grandezza misurata a ogni risveglio.
+struct Stat {
+  uint32_t count;
+  float min;
+  float max;
+  float sum;
+
+  void add(float value);
+  float mean() const { return count > 0 ? sum / static_cast<float>(count) : 0.0f; }
+};
+
+struct Stats {
+  Stat assocMs;  // passo 1 della prova di connettività
+  Stat ipMs;     // passo 2
+  Stat dnsMs;    // passo 3
+  Stat httpsMs;  // passo 4
+  Stat ntpMs;    // sincronizzazione NTP riuscita
+  Stat radioMs;  // radio accesa in totale, dall'accensione allo spegnimento del WiFi
+  Stat driftPct;  // deriva del timer del deep sleep, in percento
+};
+
+// Tutto lo stato del ciclo. Struttura senza costruttori: un costruttore
+// verrebbe eseguito a ogni avvio, compreso il risveglio dal deep sleep, e
+// cancellerebbe proprio i dati da conservare.
+struct State {
+  uint32_t marker;  // vale kValidMarker solo se lo stato è stato inizializzato da questo firmware
+
+  bool everSynced;       // l'ora è stata sincronizzata almeno una volta
+  int64_t lastSyncS;     // istante dell'ultima sincronizzazione riuscita (UTC)
+  int64_t expectedWakeUs;  // istante previsto del prossimo risveglio (ora interna, UTC)
+  int64_t sleepStartUs;    // istante in cui la cornice è andata a dormire (ora interna)
+  // Somma dei sonni programmati dall'ultima sincronizzazione riuscita: lo
+  // scarto dell'ora interna si accumula su tutti, anche se nel mezzo una
+  // veglia non ha ricevuto l'ora.
+  int64_t sleepSinceSyncUs;
+  uint32_t sleepsSinceSync;
+
+  uint32_t wakeCount;    // risvegli dal timer
+  uint32_t failedCount;  // risvegli con un errore (WiFi, connettività o NTP)
+
+  Outcome lastOutcome;
+  int lastWifiReason;        // codice WiFi dell'ultimo errore di associazione
+  int64_t lastAttemptS;      // istante dell'ultimo tentativo (ora interna)
+  uint32_t lastRadioMs;      // radio accesa nell'ultimo tentativo
+  bool lastDriftValid;       // la deriva è stata misurata almeno una volta
+  float lastDriftPct;        // ultima deriva misurata
+
+  Stats stats;
+};
+
+// Stato in memoria RTC. Valido solo se isValid().
+State& state();
+
+// true se la memoria RTC contiene uno stato scritto da questo firmware.
+bool isValid();
+
+// Azzera lo stato e lo segna valido: all'ingresso nel ciclo dal portale.
+void reset();
+
+// Esito della prova di connettività tradotto in quello del ciclo.
+Outcome outcomeFromCheck(const connectivity_check::Result& check);
+
+// Testo breve dell'esito, solo ASCII (display e seriale).
+const char* outcomeText(Outcome outcome);
+
+// Aggiunge alle statistiche i tempi della prova di connettività (solo i
+// passi eseguiti e riusciti).
+void addCheckTimes(const connectivity_check::Result& check);
+
+// Stampa in seriale il blocco completo delle statistiche.
+void printStats();
+
+}  // namespace cycle_state

@@ -600,10 +600,14 @@ Outcome run(settings::Settings& s) {
       } else if (idleFor >= AP_IDLE_TIMEOUT_MS) {
         reason = "inattivita'";
       } else if (onFor >= nextLogAt) {
-        const uint32_t left =
-            std::min(remainingMs(idleFor, AP_IDLE_TIMEOUT_MS), remainingMs(onFor, AP_MAX_ON_MS));
-        Serial.printf("Hotspot: si spegne tra %lu s senza attivita'\n",
-                      static_cast<unsigned long>((left + 999) / 1000));
+        // Dice quale dei due limiti spegnerà l'hotspot: negli ultimi minuti
+        // prima del tetto massimo è il tetto, anche con la pagina in uso.
+        const uint32_t idleLeft = remainingMs(idleFor, AP_IDLE_TIMEOUT_MS);
+        const uint32_t capLeft = remainingMs(onFor, AP_MAX_ON_MS);
+        const bool capFirst = capLeft <= idleLeft;
+        Serial.printf("Hotspot: si spegne tra %lu s (%s)\n",
+                      static_cast<unsigned long>((std::min(idleLeft, capLeft) + 999) / 1000),
+                      capFirst ? "tetto massimo" : "senza attivita'");
         // Prossima riga al multiplo successivo dell'intervallo, anche se
         // una prova lunga ne ha fatte saltare alcune.
         nextLogAt = (onFor / AP_STATUS_LOG_INTERVAL_MS + 1) * AP_STATUS_LOG_INTERVAL_MS;

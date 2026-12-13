@@ -14,6 +14,7 @@
 
 #include "board_pins.h"
 #include "display_power.h"
+#include "time_sync.h"
 
 namespace screens {
 
@@ -308,7 +309,8 @@ RefreshOutcome showInstructions(const String& apSsid, const String& apPass) {
   });
 }
 
-RefreshOutcome showResult(const String& wifiSsid, const connectivity_check::Result& result) {
+RefreshOutcome showResult(const String& wifiSsid, const connectivity_check::Result& result,
+                          const String& timeLine, const String& nextUpdateLine) {
   using connectivity_check::Step;
   return refresh("Esito", [&] {
     drawBorder();
@@ -328,11 +330,15 @@ RefreshOutcome showResult(const String& wifiSsid, const connectivity_check::Resu
     } else {
       display.printf("Internet: errore (%s)", connectivity_check::stepName(result.failedStep));
     }
+    if (timeLine.length() > 0) {
+      y += kLine12 + 8;
+      display.setCursor(kMarginX, y);
+      display.print(timeLine);
+    }
 
     y += 2 * kLine12 + 8;
     display.setFont(&FreeSans12pt7b);
-    display.setCursor(kMarginX, y);
-    display.print("La cornice ora dorme.");
+    drawFitted(nextUpdateLine, kMarginX, y);
     display.setCursor(kMarginX, y + kLine12);
     display.print("Premi RESET per riconfigurarla.");
   });
@@ -349,6 +355,78 @@ RefreshOutcome showNotConfigured() {
     display.print("Nessuna rete WiFi salvata.");
     display.setCursor(kMarginX, y + kLine12);
     display.print("Premi RESET per riprovare.");
+  });
+}
+
+RefreshOutcome showCycle(const cycle_state::State& st, const String& nextUpdateLine) {
+  using cycle_state::Outcome;
+  return refresh("Prova del ciclo orario", [&] {
+    drawBorder();
+    display.setTextColor(GxEPD_BLACK);
+    int16_t y = drawTitle("Almanacco v0.3", 90);
+
+    // Ultimo aggiornamento RIUSCITO (non l'ora attuale): se la rete manca,
+    // chi guarda la cornice capisce da quanto i dati non si aggiornano.
+    y += kLine18 + 8;
+    display.setFont(&FreeSansBold18pt7b);
+    if (st.everSynced) {
+      char line[40];
+      char hhmm[8];
+      time_sync::formatLocal(hhmm, sizeof(hhmm), static_cast<time_t>(st.lastSyncS), "%H:%M");
+      snprintf(line, sizeof(line), "Aggiornato alle %s", hhmm);
+      display.setCursor(kMarginX, y);
+      display.print(line);
+      y += kLine18;
+      time_sync::formatDayDate(line, sizeof(line), static_cast<time_t>(st.lastSyncS));
+      display.setCursor(kMarginX, y);
+      display.print(line);
+    } else {
+      display.setCursor(kMarginX, y);
+      display.print("Ora non disponibile");
+    }
+
+    y += kLine18 + kLine12;
+    display.setFont(&FreeSans12pt7b);
+    char line[64];
+    snprintf(line, sizeof(line), "Risvegli: %lu (falliti: %lu)",
+             static_cast<unsigned long>(st.wakeCount), static_cast<unsigned long>(st.failedCount));
+    display.setCursor(kMarginX, y);
+    display.print(line);
+
+    y += kLine12;
+    char seconds[16];
+    time_sync::formatDecimal(seconds, sizeof(seconds), st.lastRadioMs / 1000.0, 1);
+    const bool lastOk = st.lastOutcome == Outcome::kOk;
+    snprintf(line, sizeof(line), "Ultima connessione: %s, %s s", lastOk ? "OK" : "errore", seconds);
+    display.setCursor(kMarginX, y);
+    display.print(line);
+
+    if (!lastOk) {
+      y += kLine12;
+      char hhmm[8];
+      time_sync::formatLocal(hhmm, sizeof(hhmm), static_cast<time_t>(st.lastAttemptS), "%H:%M");
+      String text = String("Ultimo tentativo ") + hhmm + ": errore (" +
+                    cycle_state::outcomeText(st.lastOutcome);
+      if (st.lastOutcome == Outcome::kAssociationOther) {
+        text += ", codice WiFi " + String(st.lastWifiReason);
+      }
+      text += ")";
+      drawFitted(text, kMarginX, y);
+    }
+
+    y += kLine12;
+    if (st.lastDriftValid) {
+      char drift[16];
+      time_sync::formatDecimal(drift, sizeof(drift), st.lastDriftPct, 1, true);
+      snprintf(line, sizeof(line), "Deriva: %s %%", drift);
+    } else {
+      snprintf(line, sizeof(line), "Deriva: non ancora misurata");
+    }
+    display.setCursor(kMarginX, y);
+    display.print(line);
+
+    y += 2 * kLine12;
+    drawFitted(nextUpdateLine, kMarginX, y);
   });
 }
 

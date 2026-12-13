@@ -4,6 +4,24 @@ Il firmware di Almanacco è scritto **senza consultare il codice di altri proget
 
 Questo file si aggiorna a ogni versione.
 
+## v0.3.0 "Ora e risveglio orario" (13 dicembre 2026)
+
+**Implementazione**: Claude Code (modello Claude Opus 5.5, Anthropic), in una sessione nuova, sotto la supervisione di Flavio Gambardella, a partire dalla specifica [docs/specs/almanacco-spec-fw-v0.3-ora-risveglio.md](docs/specs/almanacco-spec-fw-v0.3-ora-risveglio.md). Nessun progetto di calendario e-ink (in particolare `kristiantm/eink-family-calendar-esp32` e il suo tutorial) è stato cercato, aperto o consultato. Nessuna libreria esterna per ora, NTP o sonno. L'unica pagina web aperta è quella della LOLIN D32 con il suo schema elettrico, su autorizzazione di Flavio, per la verifica del quarzo (§2 della specifica). Per il resto le fonti sono le intestazioni, i sorgenti e la configurazione installati da PlatformIO in `~/.platformio/packages`, più la conoscenza generale del modello sulla documentazione ufficiale di ESP-IDF, Arduino-ESP32 e POSIX/newlib. Le API sono state verificate sulle intestazioni installate e con una compilazione riuscita dei tre ambienti.
+
+### Fonti consultate
+
+| Fonte | Cosa è stato usato | Link | Licenza |
+| --- | --- | --- | --- |
+| Specifica Almanacco v0.3 | Comportamento, costanti, casi delle verifiche automatiche, criteri | `docs/specs/almanacco-spec-fw-v0.3-ora-risveglio.md` | del progetto |
+| Pagina della LOLIN D32 e schema elettrico ufficiale REV 1.0.0 (`sch_d32_v1.0.0.pdf`) | Assenza del quarzo da 32,768 kHz; IO32 e IO33 collegati solo al connettore JP1 | https://www.wemos.cc/en/latest/d32/d32.html | n/d (documentazione del produttore) |
+| ESP-IDF 5.5.5, intestazione `esp_sntp.h` installata da PlatformIO | `esp_sntp_setoperatingmode()`, `esp_sntp_setservername()`, `esp_sntp_init()`, `esp_sntp_stop()`, `esp_sntp_servermode_dhcp()`, `sntp_set_time_sync_notification_cb()` (avviso dopo l'impostazione dell'ora in modalità immediata) | https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/system_time.html | Apache-2.0 (lwIP: BSD-3-Clause) |
+| ESP-IDF 5.5.5, `sdkconfig` e `lwipopts.h` del core installato | Orologio RTC dall'oscillatore interno (`CONFIG_RTC_CLK_SRC_INT_RC`); ritardo casuale di partenza del client SNTP (`CONFIG_LWIP_SNTP_STARTUP_DELAY`, massimo 5000 ms); server NTP dal DHCP (`CONFIG_LWIP_DHCP_GET_NTP_SRV`) | come sopra | Apache-2.0 |
+| ESP-IDF 5.5, intestazioni `esp_sleep.h`, `esp_attr.h`, `esp_timer.h` | `esp_sleep_enable_timer_wakeup()`, `esp_sleep_get_wakeup_cause()`, `ESP_SLEEP_WAKEUP_TIMER`, `RTC_DATA_ATTR` (memoria RTC conservata nel deep sleep e reinizializzata agli altri avvii), `esp_timer_get_time()` | https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/sleep_modes.html | Apache-2.0 |
+| Core Arduino-ESP32 3.3.12, `esp32-hal-time.c` | Come il core configura SNTP e fuso in `configTzTime()`: usato come riferimento, poi sostituito dalle chiamate `esp_sntp_*` per poter ignorare i server del DHCP e fermare il client a fine veglia | https://github.com/espressif/arduino-esp32 (copia installata da PlatformIO) | LGPL-2.1 / Apache-2.0 |
+| POSIX/newlib: variabile `TZ`, `setenv()`, `tzset()`, `gettimeofday()`, `localtime_r()`, `strftime()` | Fuso in formato POSIX con le regole `Mm.w.d/ora`, conversione in ora locale, `%Z` per CET/CEST | https://pubs.opengroup.org/onlinepubs/9699919799/basedefs/V1_chap08.html | n/d (documentazione) |
+| PlatformIO, filtri del monitor seriale | `pio device monitor --filter time --filter log2file` | https://docs.platformio.org/en/latest/core/userguide/device/cmd_monitor.html | Apache-2.0 (documentazione) |
+| Comando `date` di macOS | Istanti UTC dei casi delle verifiche automatiche, calcolati il 13/12/2026 (`date -u -j -f ...`) e ricontrollati convertendo con lo stesso fuso | n/d | n/d |
+
 ## v0.2.0 "WiFi e pagina di configurazione" (21 novembre 2026)
 
 **Implementazione**: Claude Code (modello Claude Opus 5.5, Anthropic), in una sessione nuova, sotto la supervisione di Flavio Gambardella, a partire dalla specifica [docs/specs/almanacco-spec-fw-v0.2-wifi.md](docs/specs/almanacco-spec-fw-v0.2-wifi.md). Nessun progetto di calendario e-ink (in particolare `kristiantm/eink-family-calendar-esp32`, il suo tutorial e il suo portale) è stato cercato, aperto o consultato. Nessuna libreria esterna per WiFi o portale (niente WiFiManager o simili). In questa sessione non sono state aperte pagine web di documentazione: le fonti sono le intestazioni, i sorgenti e gli esempi ufficiali installati da PlatformIO in `~/.platformio/packages`, più la conoscenza generale del modello sulla documentazione ufficiale di Arduino-ESP32, ESP-IDF e MDN. Le API sono state verificate sulle intestazioni installate e con una compilazione riuscita.

@@ -2,15 +2,18 @@
 
 **Almanacco** è un calendario da parete su carta elettronica (e-ink) per la famiglia, basato su ESP32.
 
-Questa è la versione **v0.2.0 "WiFi e pagina di configurazione"**. A ogni accensione o reset la cornice:
+Questa è la versione **v0.3.0 "Ora e risveglio orario"**. A ogni accensione o reset la cornice:
 
 1. apre un **hotspot WiFi protetto** (`Almanacco-XXXX`) e mostra sul display come collegarsi;
 2. serve una **pagina di configurazione in italiano** (`http://192.168.4.1`), che di solito il telefono apre da solo;
 3. riceve nome e password della rete di casa, li **prova** e li salva solo se sono giusti;
 4. verifica la **connettività internet** in quattro passi misurati (associazione, indirizzo IP, DNS, HTTPS);
-5. mostra l'esito sul display, spegne la driver board e va in **deep sleep** fino al prossimo RESET.
+5. **sincronizza l'ora** con NTP (fuso italiano, ora legale compresa) e mostra l'esito con l'ora del prossimo aggiornamento;
+6. entra nel **ciclo orario**: deep sleep, risveglio allo scoccare di ogni ora, prova di connettività, sincronizzazione dell'ora, schermata di prova, di nuovo deep sleep. Ai risvegli il portale **non** si apre: per riconfigurare la cornice si preme RESET.
 
-Ora, calendario, meteo, lettere accentate sul display e batteria arriveranno nelle versioni successive. La specifica di questa versione è in [docs/specs/almanacco-spec-fw-v0.2-wifi.md](docs/specs/almanacco-spec-fw-v0.2-wifi.md); quella della v0.1 in [docs/specs/almanacco-spec-fw-v0.1-hello-world.md](docs/specs/almanacco-spec-fw-v0.1-hello-world.md).
+A ogni risveglio la seriale riporta i tempi della connessione e la **deriva del timer del deep sleep**, base per la stima dei consumi. Calendario, meteo, lettere accentate sul display e batteria arriveranno nelle versioni successive.
+
+Specifiche: [v0.3](docs/specs/almanacco-spec-fw-v0.3-ora-risveglio.md) (questa versione), [v0.2](docs/specs/almanacco-spec-fw-v0.2-wifi.md), [v0.1](docs/specs/almanacco-spec-fw-v0.1-hello-world.md).
 
 ## Hardware
 
@@ -36,7 +39,11 @@ Invariato rispetto alla v0.1.
 
 - VCC va sul pin **3V**, mai su 5V/USB.
 - MISO non si usa. GPIO 12 resta libero: è un pin di strapping e influisce sull'avvio.
-- Tutti i pin e tutte le costanti (durate, timeout, indirizzo di prova, nome dell'hotspot) sono in [include/board_pins.h](include/board_pins.h).
+- Tutti i pin e tutte le costanti (durate, timeout, indirizzo di prova, nome dell'hotspot, fuso, server NTP, costanti del ciclo) sono in [include/board_pins.h](include/board_pins.h).
+
+### Orologio RTC: niente quarzo da 32,768 kHz
+
+Verificato il 13/12/2026 sullo **schema elettrico ufficiale della LOLIN D32** (REV 1.0.0, 8/4/2018, `sch_d32_v1.0.0.pdf` dalla pagina del prodotto su wemos.cc): **la scheda non monta il quarzo da 32,768 kHz**. I pin IO32 e IO33, dove andrebbe collegato, arrivano direttamente al connettore JP1 (pin 6 e 7); infatti IO33 è il nostro pin PWR. Il core usa l'oscillatore RC interno da circa 150 kHz (`CONFIG_RTC_CLK_SRC_INT_RC`): durante il deep sleep il timer e l'ora interna contano con quell'oscillatore, calibrato all'avvio ma soggetto a una deriva che può arrivare a qualche percento. La v0.3 non cambia la sorgente dell'orologio: misura la deriva a ogni risveglio (vedi "Ora e ciclo").
 
 La driver board resta accesa **solo durante un refresh**: anche mentre l'hotspot aspetta per minuti, il pannello non è alimentato.
 
@@ -52,7 +59,7 @@ Versioni fissate in [platformio.ini](platformio.ini), invariate rispetto alla v0
 | GxEPD2 | 1.6.9 | Contiene il driver `GxEPD2_750_T7` per il pannello V2. |
 | Adafruit GFX Library | 1.13.0 | Fornisce testo e font usati da GxEPD2. |
 
-WiFi, hotspot, DNS, server web, impostazioni e HTTPS usano **solo le librerie incluse nel core** Arduino-ESP32 (`WiFi`, `DNSServer`, `WebServer`, `Preferences`, `NetworkClientSecure`), senza librerie esterne. La v0.2 compila solo con la piattaforma 8.0.0: il ripiego 7.1.3 della v0.1 non è più utilizzabile, perché il core 2.0.17 non ha `NetworkClientSecure` né l'opzione DHCP del captive portal.
+WiFi, hotspot, DNS, server web, impostazioni, HTTPS e NTP usano **solo le librerie incluse nel core** Arduino-ESP32 (`WiFi`, `DNSServer`, `WebServer`, `Preferences`, `NetworkClientSecure`), senza librerie esterne. La v0.2 compila solo con la piattaforma 8.0.0: il ripiego 7.1.3 della v0.1 non è più utilizzabile, perché il core 2.0.17 non ha `NetworkClientSecure` né l'opzione DHCP del captive portal.
 
 ### Certificati per la prova HTTPS
 
@@ -70,7 +77,7 @@ La flash da 4 MB è divisa in zone dalla **tabella delle partizioni**. Dalla v0.
 | `spiffs` | 128 KB | File system, oggi non usato |
 | `coredump` | 64 KB | Diagnostica dopo un crash |
 
-La tabella predefinita della LOLIN D32 aveva zone firmware da 1,25 MB, che il firmware v0.2 riempiva al 99,9%. Con `min_spiffs.csv` occupa **1 309 392 byte su 1 966 080 (66,6%)**: restano circa 640 KB. Si è scelta questa invece di `huge_app.csv` (3 MB, ma una zona sola e niente OTA) per tenere aperto l'aggiornamento della cornice senza cavo: Almanacco non avrà un server proprio, quindi gli aggiornamenti arriveranno dalle release su GitHub, via USB e in futuro scaricati dalla cornice stessa.
+La tabella predefinita della LOLIN D32 aveva zone firmware da 1,25 MB, che il firmware v0.2 riempiva al 99,9%. Con `min_spiffs.csv` la v0.2 occupava 1 309 392 byte su 1 966 080 (66,6%); la v0.3 occupa **1 353 969 byte (68,9%)**: restano circa 600 KB. Si è scelta questa invece di `huge_app.csv` (3 MB, ma una zona sola e niente OTA) per tenere aperto l'aggiornamento della cornice senza cavo: Almanacco non avrà un server proprio, quindi gli aggiornamenti arriveranno dalle release su GitHub, via USB e in futuro scaricati dalla cornice stessa.
 
 **Cambiando tabella delle partizioni bisogna cancellare la flash** prima di caricare il firmware (`pio run -t erase`, poi `pio run -t upload`): le impostazioni salvate si perdono e la password dell'hotspot viene rigenerata.
 
@@ -78,12 +85,23 @@ La tabella predefinita della LOLIN D32 aveva zone firmware da 1,25 MB, che il fi
 
 ## Compilare, caricare, monitor seriale
 
+Tre ambienti PlatformIO, stesso codice:
+
+| Ambiente | Uso |
+| --- | --- |
+| `lolin_d32` (predefinito) | Firmware normale, ciclo di 60 minuti |
+| `lolin_d32_fast` | Prova rapida al banco: ciclo di 2 minuti allineato ai minuti pari, verifiche automatiche all'avvio dal portale |
+| `lolin_d32_clear` | Modalità pulizia schermo |
+
 ```bash
-pio run                  # compila
-pio run -t upload        # compila e carica sulla scheda
-pio device monitor       # apre il monitor seriale a 115200 baud (Ctrl+C per uscire)
-pio run -t erase         # cancella TUTTA la flash, impostazioni comprese (rete e password dell'hotspot)
+pio run                                              # compila solo lolin_d32
+pio run -e lolin_d32 -e lolin_d32_fast -e lolin_d32_clear   # compila tutti e tre
+pio run -e lolin_d32_fast -t upload                  # carica la prova rapida
+pio device monitor --filter time --filter log2file   # monitor con orario e registro su file (Ctrl+C per uscire)
+pio run -e lolin_d32_fast -t erase                   # cancella TUTTA la flash, impostazioni comprese
 ```
+
+Il filtro `time` mette l'orario del computer davanti a ogni riga, `log2file` salva tutto in un file `platformio-device-monitor-*.log` nella cartella del progetto: serve per copiare le righe nel registro del collaudo.
 
 Non alzare il livello di log del core a 5 (`CORE_DEBUG_LEVEL=5`, "verbose"): la libreria WebServer stamperebbe in seriale il corpo delle richieste, cioè anche la password della rete di casa. Il codice rifiuta di compilare in quel caso.
 
@@ -101,7 +119,8 @@ Non alzare il livello di log del core a 5 (`CORE_DEBUG_LEVEL=5`, "verbose"): la 
 
 - Conta come attività: un dispositivo che si collega all'hotspot, ogni richiesta alla pagina, il segnale di presenza che la pagina aperta invia ogni 20 s. Le richieste automatiche con cui il telefono controlla la connessione **non** contano, altrimenti un telefono collegato con la pagina chiusa terrebbe acceso l'hotspot.
 - Senza attività per **5 minuti** l'hotspot si spegne; comunque dopo **15 minuti** dall'apertura.
-- Allo spegnimento: con una rete salvata la cornice fa la prova di connettività e mostra l'esito; senza rete salvata mostra "Configurazione non completata".
+- Allo spegnimento: con una rete salvata la cornice fa la prova di connettività, sincronizza l'ora ed entra nel ciclo; senza rete salvata mostra "Configurazione non completata" e dorme senza risvegli.
+- La seriale ricorda ogni 30 s tra quanto si spegne l'hotspot e perché: `(senza attivita')` oppure, negli ultimi minuti prima dei 15, `(tetto massimo)`.
 
 ### Prova di connettività
 
@@ -114,7 +133,109 @@ Non alzare il livello di log del core a 5 (`CORE_DEBUG_LEVEL=5`, "verbose"): la 
 
 Le credenziali si salvano solo se riescono i passi 1 e 2. Se fallisce il passo 3 o 4 vengono salvate comunque (nome e password erano giusti) e la pagina spiega che il problema è del router o della linea. Dopo un esito riuscito la pagina lo mostra per 10 s, poi l'hotspot si spegne.
 
+## Ora e ciclo
+
+### Scelta del percorso all'avvio
+
+| Avvio | Percorso |
+| --- | --- |
+| Risveglio dal **timer** del deep sleep, memoria RTC valida | Ciclo: niente portale |
+| Accensione, tasto RESET, caricamento del firmware, oppure timer con memoria RTC non valida | Portale |
+
+La seriale stampa all'avvio `Causa dell'avvio`, `Causa del risveglio` e `Memoria RTC: valida / non valida`.
+
+### Ora e NTP
+
+- **Fuso**: `CET-1CEST,M3.5.0,M10.5.0/3` (UTC+1, ora legale UTC+2 dall'ultima domenica di marzo all'ultima di ottobre). Il primo cambio reale sarà il 28 marzo 2027: fino ad allora è verificato con istanti fissi (verifiche automatiche).
+- **Server**: `it.pool.ntp.org`, riserva `time.google.com`. Il client SNTP è quello di ESP-IDF incluso nel core; gli eventuali server NTP proposti dal router (DHCP) sono ignorati.
+- **Sincronizzazione riuscita** solo se in quella veglia arriva una risposta NTP; timeout 10 s.
+- Due comportamenti del client SNTP del core, fissati nella sua configurazione precompilata e quindi non modificabili da qui, pesano sulle misure:
+  - **ritardo casuale di partenza fino a 5 s** (`CONFIG_LWIP_SNTP_STARTUP_DELAY`): la durata NTP misurata comprende questa attesa, quindi varia molto da un risveglio all'altro e allunga il tempo di radio accesa;
+  - il passaggio al **server di riserva** avviene subito se il primo nome non si risolve, ma dopo 15 s se il server non risponde: con il timeout di 10 s, in quel caso la veglia finisce con `ora non ricevuta`.
+
+### Calcolo del prossimo risveglio
+
+| Costante | Ciclo normale | Prova rapida (`lolin_d32_fast`) |
+| --- | --- | --- |
+| Intervallo, allineato ai multipli | 60 min (ore piene) | 2 min (minuti pari) |
+| Tolleranza prima di un multiplo | 5 min | 10 s |
+| Sonno minimo | 60 s | 20 s |
+| Sonno se l'ora non è mai stata sincronizzata | 60 min | 2 min |
+
+- Una veglia fino alla tolleranza **prima** di un multiplo vale come aggiornamento di quel multiplo: alle 06:57:30 il prossimo risveglio è alle 08:00.
+- Sotto il sonno minimo si salta al multiplo successivo.
+- L'allineamento usa le ore piene UTC, che per il fuso italiano coincidono con quelle locali: nei giorni del cambio d'ora il sonno dura quanto serve ad arrivare alla prossima ora piena reale (01:30 CET → 03:00 CEST, 30 minuti).
+- Se la sincronizzazione fallisce ma l'ora è già stata sincronizzata, l'allineamento usa l'ora interna.
+
+### A ogni risveglio
+
+1. Prova di connettività completa (i quattro passi della v0.2, HTTPS compreso).
+2. NTP se associazione e indirizzo IP sono riusciti, anche se DNS o HTTPS sono falliti.
+3. WiFi spento **prima** del refresh del display.
+4. Schermata "Prova del ciclo orario": ora e data dell'ultimo aggiornamento **riuscito**, risvegli e falliti, esito e durata dell'ultima connessione, eventuale `Ultimo tentativo HH:MM: errore (<passo>)`, deriva, prossimo aggiornamento.
+5. Deep sleep fino al prossimo multiplo; PWR bloccato basso.
+
+In caso di errore non si riprova nella stessa veglia: la cornice tiene l'ora interna e dorme fino al prossimo aggiornamento.
+
+### Misure in seriale
+
+- **Deriva**: scarto tra ora interna e ora NTP (positivo se l'ora interna era avanti), diviso per i secondi di sonno dall'ultima sincronizzazione riuscita. Esempio: `Deriva: ora interna avanti di 1,4 s su 112 s di sonno (+1,25 %)`. Nessuna correzione automatica.
+- **Puntualità**: istante reale del risveglio (ora NTP meno il tempo dall'avvio del chip) confrontato con quello previsto.
+- **Riga riassuntiva**: `Risveglio 12 (falliti 1): esito OK, NTP OK 180 ms, radio accesa 5,1 s, deriva +1,25 %; prossimo alle 10:24:00 (sonno 112 s)`. Il sonno indicato è calcolato prima del refresh; la riga `Deep sleep per ...` riporta quello effettivo.
+- **Statistiche** (numero di misure, minimo, media, massimo) per i quattro passi, NTP, radio accesa e deriva, tenute in memoria RTC: blocco completo ogni 6 risvegli. Si azzerano con RESET.
+
 ## Procedura di prova al banco
+
+La procedura della v0.3 è nel §9 della [specifica](docs/specs/almanacco-spec-fw-v0.3-ora-risveglio.md), solo con l'ambiente `lolin_d32_fast`. In breve:
+
+1. Cablaggio invariato; batteria scollegata; D32 via USB.
+2. `pio run -e lolin_d32_fast -t erase`, poi `pio run -e lolin_d32_fast -t upload`.
+3. `pio device monitor --filter time --filter log2file`.
+4. Configura la rete dal telefono, poi esegui i casi del §8 della specifica nell'ordine 1-7.
+
+Seriale attesa all'avvio dal portale con `lolin_d32_fast` (estratto):
+
+```
+Almanacco firmware v0.3.0 ora-risveglio
+...
+Causa dell'avvio: accensione o tasto RESET (codice 1)
+Causa del risveglio: nessuna (non da deep sleep) (codice 0)
+Memoria RTC: non valida (stato azzerato)
+Verifiche automatiche (par. 5.4.1 della specifica)
+Verifica ora legale: UTC 1806195599 -> 28/03/2027 01:59:59 CET, atteso 28/03/2027 01:59:59 CET: OK
+...
+Verifiche: 15 OK, 0 ERRORE
+...
+NTP: richiesta a it.pool.ntp.org (riserva time.google.com)
+NTP: OK, 2310 ms, ora locale 14/12/2026 10:01:17 CET
+WiFi spento
+Ingresso nel ciclo: Prossimo aggiornamento: 10:04
+Display: schermata "Esito"
+...
+Deep sleep per 159,4 s, risveglio dal timer alle 10:04:00
+```
+
+A ogni risveglio:
+
+```
+Causa del risveglio: timer del deep sleep (codice 4)
+Memoria RTC: valida
+Risveglio 1 dal timer: ora interna 10:04:02,3, risveglio previsto alle 10:04:00,0 (addormentata alle 10:01:20,6)
+Prova di connettivita' sulla rete: <nome>
+...
+NTP: OK, 1840 ms, ora locale 14/12/2026 10:04:07 CET
+WiFi spento
+Puntualita': risveglio alle 10:03:58,1 (ora NTP, circa), previsto alle 10:04:00,0: 1,9 s in anticipo
+Deriva: ora interna avanti di 1,9 s su 159 s di sonno (+1,19 %)
+Risveglio 1 (falliti 0): esito OK, NTP OK 1840 ms, radio accesa 6,2 s, deriva +1,19 %; prossimo alle 10:06:00 (sonno 113 s)
+Display: schermata "Prova del ciclo orario"
+...
+Deep sleep per 109,6 s, risveglio dal timer alle 10:06:00
+```
+
+I numeri sono di esempio.
+
+## Procedura di prova al banco della v0.2
 
 1. Cablaggio invariato rispetto al collaudo della v0.1; batteria **scollegata**; D32 collegata via USB dati.
 2. Per partire da zero (obbligatorio la prima volta, perché la v0.2 cambia la tabella delle partizioni): `pio run -t erase`, poi `pio run -t upload` e `pio device monitor`.
@@ -123,7 +244,7 @@ Le credenziali si salvano solo se riescono i passi 1 e 2. Se fallisce il passo 3
 5. Per ogni caso copia dalla seriale la riga `Connettivita': ...` e annotala nel registro del collaudo (§11 della specifica).
 6. A fine sessione, se il display resta inutilizzato a lungo: `pio run -e lolin_d32_clear -t upload`.
 
-Seriale attesa dopo un erase (esempio):
+Seriale attesa dopo un erase (esempio, v0.2):
 
 ```
 Almanacco firmware v0.2.0 wifi-config
@@ -141,7 +262,7 @@ Refresh completo: ~3300 ms
 PWR: driver board spenta
 Scansione: N reti trovate
 Hotspot: dispositivo collegato (1 collegati)
-Hotspot: si spegne tra 298 s senza attivita'
+Hotspot: si spegne tra 298 s (senza attivita')
 ```
 
 Con i dati giusti, dopo "Salva e collega":
@@ -197,7 +318,7 @@ PWR: driver board accesa
 ...
 Refresh completo: ~3300 ms
 PWR: driver board spenta
-Deep sleep: premi RESET per ripetere
+Deep sleep senza risveglio: premi RESET per ripartire
 ```
 
 Se il display non risponde compare invece "Refresh NON riuscito: timeout BUSY (durata N ms)"; se il refresh è troppo breve, "Refresh NON verificato: durata N ms, troppo breve (minimo atteso 1000 ms)". In entrambi i casi segue la lista di controlli.
@@ -212,6 +333,10 @@ Quando il display è bianco, **stacca l'USB e riponi il pannello**.
 
 - **Password della rete in chiaro nella flash** (limite accettato nel prototipo, §10 della specifica). Chi ha la scheda in mano può leggerla.
 - Il collegamento alla rete di casa sposta l'hotspot sul canale del router: il telefono può staccarsi per un momento.
+- **Ciclo reale a 60 minuti non collaudato** in questa versione: solo la prova rapida a 2 minuti; la logica oraria è coperta dalle verifiche automatiche (§10 della specifica v0.3).
+- **Nessuna pausa notturna**: la cornice si aggiorna 24 ore su 24 (decisione rinviata al blocco batteria).
+- **Statistiche perse con RESET**: stanno nella memoria RTC, che si azzera; il registro completo è nel file del monitor seriale.
+- **Attesa di 2 s della seriale anche ai risvegli dal timer**, per dare al monitor il tempo di riagganciarsi al banco: con la batteria andrà ripensata.
 
 ## Licenza
 

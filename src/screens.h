@@ -13,6 +13,7 @@
 #include <Arduino.h>
 
 #include "connectivity_check.h"
+#include "cycle_state.h"
 
 namespace screens {
 
@@ -30,9 +31,17 @@ RefreshOutcome showBlank();
 RefreshOutcome showInstructions(const String& apSsid, const String& apPass);
 
 // Schermata 2 "Esito" della prova di connettività sulla rete wifiSsid.
-RefreshOutcome showResult(const String& wifiSsid, const connectivity_check::Result& result);
+// timeLine dice se l'ora è arrivata (vuota se la prova è fallita prima);
+// nextUpdateLine è la riga "Prossimo aggiornamento: ..." (§6 della v0.3).
+RefreshOutcome showResult(const String& wifiSsid, const connectivity_check::Result& result,
+                          const String& timeLine, const String& nextUpdateLine);
 
 // Schermata 3 "Configurazione non completata".
 RefreshOutcome showNotConfigured();
+
+// Schermata 4 "Prova del ciclo orario", a ogni risveglio dal timer:
+// ultimo aggiornamento riuscito, contatori, esito dell'ultimo tentativo,
+// deriva e ora del prossimo aggiornamento (nextUpdateLine).
+RefreshOutcome showCycle(const cycle_state::State& st, const String& nextUpdateLine);
 
 }  // namespace screens
