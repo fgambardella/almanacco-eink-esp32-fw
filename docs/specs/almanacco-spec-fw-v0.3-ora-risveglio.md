@@ -249,22 +249,45 @@ L'ambiente normale a 60 minuti si compila ma **non si collauda** in questa versi
 - **Statistiche perse con RESET**: la memoria RTC si azzera; accettato, il registro completo è nel file del monitor seriale.
 - **Ora legale reale**: verificata solo con istanti fissi (§5.4.1); il primo cambio reale sarà il 28 marzo 2027.
 - **Consumo**: alimentazione USB, nessuna misura di corrente in questa versione (blocco batteria).
+- **Da decidere dopo il collaudo del 13-14/12/2026** (§11):
+  - **Ritardo casuale di partenza del client SNTP** (fino a 5 s, fissato nella configurazione precompilata del core): da solo fa variare il tempo di radio accesa tra circa 5 e 10,5 s. Alternative: accettarlo, oppure un piccolo client NTP scritto nel progetto con il solo core (nessuna libreria esterna), che invia la richiesta subito.
+  - **NTP dopo un errore DNS**: il §5.3 chiede di tentarlo anche se il passo 3 fallisce, ma anche il client SNTP deve risolvere il nome del server con lo stesso DNS, quindi non può riuscire: nel caso 4 sono stati 10 s di radio in più (17,1 s in tutto). Proposta: tentare l'NTP solo se il DNS è riuscito, cioè anche con l'HTTPS fallito.
+  - **Risveglio in anticipo e "Aggiornato alle"**: con la deriva misurata il ciclo a 60 minuti sveglierebbe la cornice verso le 06:59:10 e la schermata direbbe "Aggiornato alle 06:59". Va deciso per la schermata della giornata (v0.6): arrotondare all'ora piena l'orario mostrato quando la veglia cade nella tolleranza, oppure correggere il sonno con la deriva misurata.
 
 ## 11. Collaudo al banco
 
-*Da compilare dopo la prova.*
+Prova del 13-14/12/2026 (23:40-00:25), eseguita da Flavio Gambardella con la guida di Claude Code. Firmware v0.3.0, ambiente `lolin_d32_fast`, caricato senza erase sopra la v0.2 (rete salvata mantenuta); erase solo prima del caso 7. Ordine dei casi: 2, 3, 4, 5, 6 (con il caso 1 visto all'avvio dopo il RESET), 7, 8, 9. Banco: LOLIN D32 (ESP32-D0WD-V3 rev. 3.1, MAC `08:D1:F9:FD:03:60`, hotspot `Almanacco-0360`), batteria scollegata, alimentazione USB. Rete di casa: router 4G TP-Link `TP-Link_C68A`, canale 1, segnale tra -52 e -58 dBm. Monitor con `--filter time --filter log2file`: registri in `logs/` (non nel repository). Refresh completo del display: 3340 ms in tutte le schermate.
 
 | Caso §8 | Esito | Righe della seriale / note |
 | --- | --- | --- |
-| 1. Verifiche automatiche | | |
-| 2. Ingresso nel ciclo | | |
-| 3. Ciclo | | |
-| 4. Errore di rete | | |
-| 5. Router spento | | |
-| 6. RESET durante il ciclo | | |
-| 7. Nessuna rete salvata | | |
-| 8. Password mai in seriale | | |
-| 9. Stacco dell'USB | | |
+| 1. Verifiche automatiche | OK | `Verifiche: 15 OK, 0 ERRORE` sulla scheda (4 casi di ora legale, 6 del §5.4.1, 5 aggiunti), visto due volte: dopo il RESET del caso 6 e dopo l'erase del caso 7 |
+| 2. Ingresso nel ciclo | OK | Dopo la conferma della rete dalla pagina (`Hotspot spento: configurazione completata`): `NTP: OK, 2550 ms, ora locale 13/12/2026 23:41:13 CET` (coerente con l'orario del computer); `Ingresso nel ciclo: Prossimo aggiornamento: 23:42`; `Deep sleep per 43,3 s, risveglio dal timer alle 23:42:00` |
+| 3. Ciclo | OK | 12 risvegli consecutivi (23:42-00:04), mai il portale, contatore crescente, schermata 4 aggiornata ogni volta; anticipo sul minuto pari tra 0,6 e 2,3 s (tolleranza 10 s). Blocco statistiche al risveglio 6. Puntualità confermata dall'orario del computer sulla riga `ets` della ROM (23:41:59,465 contro la stima del firmware 23:41:59,4). Passaggio della mezzanotte corretto (`14/12/2026 00:00:09 CET`) |
+| 4. Errore di rete | OK | Dati mobili del router spenti per il risveglio 8: `Passo 3 (DNS): ERRORE nome non risolto www.google.com, 5003 ms`, `NTP: ERRORE ora non ricevuta entro 10001 ms`, `Risveglio 8 (falliti 1): esito errore (DNS), NTP ERRORE, radio accesa 17,1 s`; prossimo risveglio comunque al minuto pari. Risveglio 9 con internet: `esito OK`, `Deriva: ora interna avanti di 2,4 s su 207 s di sonno (+1,15 %), 2 sonni dall'ultima sincronizzazione`; errore sparito dal display |
+| 5. Router spento | OK | Risveglio 11: `Passo 1 (associazione): ERRORE rete non trovata (codice WiFi 201), 2436 ms`, `NTP non tentato`, `radio accesa 2,5 s`; prossimo alle 00:04. Risveglio 12 di nuovo OK (indirizzo IP cambiato dopo il riavvio del router, da .83 a .81) |
+| 6. RESET durante il ciclo | OK | `Causa dell'avvio: accensione o tasto RESET`, `Memoria RTC: non valida (stato azzerato)`, schermata 1; dopo 5 minuti `Hotspot spento: inattivita'`, connettività e NTP OK, `Prossimo aggiornamento: 00:12`; primo risveglio `Risveglio 1 (falliti 0)` |
+| 7. Nessuna rete salvata | OK | Dopo erase e upload: `Nessuna rete salvata`, nuova password dell'hotspot, `Hotspot spento: inattivita'`, schermata 3, `Deep sleep senza risveglio: premi RESET per ripartire` alle 00:21:54; nessun risveglio nei 3 minuti successivi |
+| 8. Password mai in seriale | OK | Nei registri compaiono solo le password dell'hotspot (previste); nessuna traccia della password della rete di casa |
+| 9. Stacco dell'USB | OK | Dopo il caso 7 la schermata 3 è rimasta sul display |
+
+**Misure (13 risvegli dal timer, 11 riusciti)**
+
+| Grandezza | Minimo | Massimo | Note |
+| --- | --- | --- | --- |
+| Associazione | 456 ms | 531 ms | |
+| Indirizzo IP | 1531 ms | 1764 ms | quasi sempre circa 1,53 s |
+| DNS | 52 ms | 393 ms | |
+| HTTPS | 1947 ms | 3996 ms | il passo più variabile della connettività |
+| NTP (riuscito) | 380 ms | 4901 ms | dominato dal ritardo casuale di partenza del client SNTP (§10) |
+| Radio accesa (riuscito) | 4,8 s | 10,5 s | 17,1 s con internet assente, 2,5 s con il router spento |
+| Deriva del timer | +0,84 % | +1,97 % | media +1,28 % sui primi 10; sempre in anticipo |
+
+**Osservazioni**
+
+- **Deriva**: il timer del deep sleep fa svegliare sempre in anticipo, di circa l'1,3 % (oscillatore interno, nessun quarzo da 32,768 kHz). Su un'ora sarebbero 30-71 s: dentro la tolleranza di 5 minuti, quindi il ciclo orario regge senza correzione. Le conseguenze sono nel §10.
+- **NTP**: con il risveglio più lungo, il tempo di radio accesa varia di oltre 5 s quasi solo per l'attesa casuale del client SNTP.
+- **Monitor seriale**: non ha mai perso la porta dopo il deep sleep.
+- **Registro**: `log2file` scrive in `logs/device-monitor-AAMMGG-HHMMSS.log`, non nella radice del progetto come indicato all'inizio nel README; README e `.gitignore` corretti.
 
 ## 12. Revisioni
 
@@ -272,3 +295,4 @@ L'ambiente normale a 60 minuti si compila ma **non si collauda** in questa versi
 | --- | --- | --- |
 | 0.3.0 | 13/12/2026 | Prima stesura |
 | 0.3.0 | 13/12/2026 | Collaudo solo nell'ambiente `lolin_d32_fast`, senza la prova notturna a 60 minuti; aggiunte le verifiche automatiche del calcolo del sonno con le costanti orarie (§5.4.1); ciclo reale rinviato al blocco batteria (§10) |
+| 0.3.0 | 14/12/2026 | Collaudo al banco compilato (§11), tutti i casi OK; aggiunte al §10 le decisioni emerse dalle misure |

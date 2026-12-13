@@ -11,5 +11,6 @@
 # File di sistema macOS
 .DS_Store
 
-# Registri del monitor seriale (pio device monitor --filter log2file)
-platformio-device-monitor-*.log
+# Registri del monitor seriale (pio device monitor --filter log2file):
+# contengono il nome della rete di casa
+logs/

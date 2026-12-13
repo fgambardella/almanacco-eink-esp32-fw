@@ -101,7 +101,7 @@ pio device monitor --filter time --filter log2file   # monitor con orario e regi
 pio run -e lolin_d32_fast -t erase                   # cancella TUTTA la flash, impostazioni comprese
 ```
 
-Il filtro `time` mette l'orario del computer davanti a ogni riga, `log2file` salva tutto in un file `platformio-device-monitor-*.log` nella cartella del progetto: serve per copiare le righe nel registro del collaudo.
+Il filtro `time` mette l'orario del computer davanti a ogni riga, `log2file` salva tutto in un file `logs/device-monitor-AAMMGG-HHMMSS.log` nella cartella del progetto (escluso da git): serve per copiare le righe nel registro del collaudo.
 
 Non alzare il livello di log del core a 5 (`CORE_DEBUG_LEVEL=5`, "verbose"): la libreria WebServer stamperebbe in seriale il corpo delle richieste, cioè anche la password della rete di casa. Il codice rifiuta di compilare in quel caso.
 
