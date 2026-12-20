@@ -48,7 +48,34 @@ Decisa da Flavio il 20/12/2026, durante l'implementazione; annotata nel §5.4 e 
 - Flash: `lolin_d32` 1 362 129 byte (69,3 %, era 68,9 % con la v0.3.0), `lolin_d32_fast` 1 371 833 byte (69,8 %), `lolin_d32_clear` 522 756 byte (26,6 %). La specifica si aspettava di non aumentare: gli 8 KB in più sono il client NTP (circa 5 KB) e le funzioni socket UDP di lwIP (circa 3 KB), che prima non erano collegate; il codice SNTP tolto pesava meno.
 - Simboli SNTP nel firmware: restano solo `sntp_setserver` e due variabili (circa 200 byte), usati dal client DHCP di lwIP per memorizzare i server NTP del router (`CONFIG_LWIP_DHCP_GET_NTP_SRV` del core precompilato). Il client SNTP non c'è e il firmware non legge quei server.
 
+## Collaudo al banco minimo
+
+Il 20/12/2026 (21:40-22:14) Flavio ha eseguito un collaudo **minimo**, guidato da Claude Code che ha letto il registro della seriale passo per passo. Esiti, righe della seriale e misure sono nel §12 della specifica. Qui la scelta e il suo perché.
+
+**Cosa si è provato.** Solo le funzioni introdotte dalla v0.3.1, in una sessione di mezz'ora con l'ambiente `lolin_d32_fast`:
+- verifiche automatiche (caso 1);
+- client NTP del progetto sulla rete vera (caso 2);
+- risveglio dopo l'ora con la correzione della deriva (caso 3);
+- assenza del breve sonno nel ciclo rapido (caso 4);
+- password mai in seriale (caso 8);
+- schermata 4 con le righe nuove dopo lo stacco dell'USB (caso 9);
+- deriva che riparte da zero dopo il portale (caso 7 in forma ridotta).
+
+Tutti OK: 15 risvegli su 15 riusciti, NTP da 101 a 277 ms, radio accesa da 3,3 a 3,9 s (v0.3: 4,8–10,5 s), ritardo sull'ora da +1,6 a +2,5 s, nessun breve sonno.
+
+**Cosa si è rinviato, e perché.** Il collaudo non doveva richiedere attese lunghe, disconnessioni della rete dati del WiFi o riconfigurazioni del WiFi della cornice. Per questo tre casi del §9 non sono stati eseguiti:
+- **caso 5**, internet assente: si staccano i dati mobili del router;
+- **caso 6**, router spento: si spegne il router;
+- **caso 7 completo**, RESET a ciclo avviato: si ripete l'attesa del portale.
+
+Verranno provati a fondo nel collaudo finale prima del rilascio della versione 1.0. Il rischio del rinvio è basso. Il percorso senza DNS (caso 5) cambia solo nel non tentare l'NTP, con la riga `NTP non tentato (DNS fallito)`, e quella condizione (`Result::dnsOk()`) è una funzione di una riga. Il caso 6 non tocca codice nuovo. Il caso 7 usa lo stesso azzeramento dello stato (`cycle_state::reset()`) già percorso all'uscita dal portale iniziale.
+
+**Riconfigurazione inevitabile.** La rete di casa non era più salvata dopo l'erase del caso 7 della v0.3, quindi all'avvio Flavio ha dovuto inserirla di nuovo dalla pagina del portale. Non è un difetto della v0.3.1: il registro del 14/12/2026 mostra già `Nessuna rete salvata`, e il codice delle impostazioni non cambia dalla v0.2.
+
+**Dettagli di forma della seriale** emersi al banco (decimi troncati negli orari, sonno della riga riassuntiva calcolato prima del refresh, titolo `Almanacco v0.3` della schermata 4): descritti nelle osservazioni del §12 della specifica, non corretti perché senza effetto sul comportamento.
+
 ## Non verificato
 
-- Tutto il comportamento sulla scheda: client NTP sulla rete vera, tempi di radio, correzione del sonno, schermata 4 (collaudo del §9).
-- Il breve sonno dopo l'NTP su una scheda vera: al banco non si presenta (§5.4 della specifica); si vedrà nel rodaggio a 60 minuti.
+- Casi 5, 6 e 7 completo del §9: rinviati al collaudo finale prima della 1.0 (vedi sopra).
+- Il breve sonno dopo l'NTP su una scheda vera: al banco non si presenta (§5.4 della specifica), confermato dal collaudo; si vedrà nel rodaggio a 60 minuti.
+- Il ciclo reale a 60 minuti: ritardo sull'ora intorno ai 30 s e deriva stimata su sonni lunghi (§11 della specifica).

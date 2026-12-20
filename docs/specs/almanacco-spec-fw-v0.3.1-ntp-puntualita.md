@@ -1,6 +1,6 @@
 # Almanacco firmware: specifica v0.3.1 "NTP nostro e risveglio dopo l'ora"
 
-*Versione 0.3.1 · 14 dicembre 2026, rivista il 20 dicembre 2026 (§5.4, vedi §13) · Autore della specifica: Flavio Gambardella con Claude · Licenza del firmware: GPL-3.0-or-later*
+*Versione 0.3.1 · 14 dicembre 2026, rivista il 20 dicembre 2026 (§5.4, vedi §13) · collaudata il 20 dicembre 2026 (§12) · Autore della specifica: Flavio Gambardella con Claude · Licenza del firmware: GPL-3.0-or-later*
 
 Questa specifica descrive **solo il comportamento** della v0.3.1. Parte dal firmware v0.3.0 (specifica `claude/almanacco-spec-fw-v0.3-ora-risveglio.md`, collaudata il 13-14/12/2026) e risolve le tre decisioni aperte nel suo §10. Tutto ciò che qui non è detto resta come nella v0.3.0. Va implementata in una sessione di Claude Code nuova, seguendo le regole del §0.
 
@@ -206,22 +206,50 @@ Chi implementa calcola i valori esatti dei pacchetti di prova e può aggiungere 
 - **Temperatura**: l'oscillatore interno cambia frequenza con la temperatura; la media mobile segue variazioni lente, quelle rapide le scopre il controllo dopo l'NTP e le corregge con un breve sonno (al prezzo di una seconda connessione). Da osservare in cornice.
 - **Server NTP nel prodotto**: il NTP Pool chiede a chi distribuisce dispositivi di usare una propria "vendor zone" invece di `pool.ntp.org`. Non riguarda il prototipo; da considerare prima di vendere cornici.
 - **Pausa notturna**: sempre rinviata al blocco batteria (task 23).
+- **Casi del §9 rinviati al collaudo finale della 1.0** (decisione del 20/12/2026, §12): internet assente (caso 5), router spento (caso 6) e RESET a ciclo avviato (caso 7 completo). Richiedono di staccare la rete dati del router, spegnerlo o ripetere l'attesa del portale; il collaudo minimo della v0.3.1 si è limitato alle funzioni nuove.
 
 ## 12. Collaudo al banco
 
-*Da compilare dopo la prova.*
+Prova del 20/12/2026 (21:40-22:14), eseguita da Flavio Gambardella con la guida di Claude Code, che ha letto il registro della seriale passo per passo. Firmware v0.3.1 (commit `ce05ae5`), ambiente `lolin_d32_fast`, caricato senza erase. Banco invariato rispetto alla v0.3: LOLIN D32 (ESP32-D0WD-V3 rev. 3.1, MAC `08:D1:F9:FD:03:60`, hotspot `Almanacco-0360`), batteria scollegata, alimentazione USB; router 4G `TP-Link_C68A`, canale 1, segnale -57 dBm. Registro: `logs/device-monitor-261220-214052.log` (non nel repository).
+
+**Collaudo minimo.** Per decisione di Flavio si sono provate solo le funzioni introdotte dalla v0.3.1, senza attese lunghe, senza staccare la rete dati del router e senza riconfigurare il WiFi della cornice: casi 1, 2, 3, 4, 8 e 9 completi, caso 7 in forma ridotta, casi 5 e 6 non eseguiti. I casi 5, 6 e 7 completo verranno provati a fondo nel collaudo finale prima del rilascio della versione 1.0 (§11). Il caso 7 ridotto si appoggia al fatto che il percorso del portale azzera lo stato del ciclo, deriva compresa, a ogni ingresso (anche quello iniziale): la prima misura della deriva dopo il portale è la stessa che si vedrebbe dopo un RESET a ciclo avviato.
+
+**Rete salvata.** All'avvio la seriale ha stampato `Nessuna rete salvata`: la rete era stata cancellata dall'erase del caso 7 della v0.3 (registro del 14/12/2026, 00:16) e non era più stata salvata. Flavio l'ha inserita di nuovo dalla pagina del portale (`Hotspot spento: configurazione completata` alle 21:43:27): unica riconfigurazione, inevitabile, non un difetto della v0.3.1. Uscire dal portale con la configurazione invece che per inattività ha accorciato l'attesa; dopo l'uscita il codice è lo stesso.
 
 | Caso §9 | Esito | Righe della seriale / note |
 | --- | --- | --- |
-| 1. Verifiche automatiche | | |
-| 2. NTP veloce | | |
-| 3. Risveglio dopo l'ora | | |
-| 4. Nessun breve sonno al banco | | |
-| 5. Internet assente | | |
-| 6. Router spento | | |
-| 7. RESET durante il ciclo | | |
-| 8. Password mai in seriale | | |
-| 9. Stacco dell'USB | | |
+| 1. Verifiche automatiche | OK | `Verifiche: 44 OK, 0 ERRORE` all'avvio dopo il RESET |
+| 2. NTP veloce | OK | 16 sincronizzazioni su 16 (ingresso nel ciclo e 15 risvegli), tutte sotto 1 s: da 101 a 277 ms. Ogni volta la riga `NTP: it.pool.ntp.org -> <ip>, strato N, andata e ritorno X ms`: 10 indirizzi diversi del pool, strato 2 (13 volte) o 3 (3 volte), andata e ritorno da 52 a 209 ms; mai il server di riserva. Radio accesa da 3,3 a 3,9 s, contro i 4,8–10,5 s della v0.3 |
+| 3. Risveglio dopo l'ora | OK | Ritardo sull'ora piena da +1,6 a +2,5 s su tutti i 15 risvegli (media +2,2 s sui primi 12), sempre dopo il minuto pari; dal risveglio 3 in poi tra +2,0 e +2,5 s. Nessun `anticipo non corretto` |
+| 4. Nessun breve sonno al banco | OK | Nessun `breve sonno senza aggiornamento` né `anticipo non corretto`; `Anticipi corretti con un breve sonno dopo l'NTP: 0, anticipi non corretti: 0` nei blocchi statistiche dei risvegli 6 e 12. Ora reale stimata uguale alla prevista (xx:xx:02,0) in tutti i 15 risvegli |
+| 5. Internet assente | Non eseguito | Rinviato al collaudo finale della 1.0 |
+| 6. Router spento | Non eseguito | Rinviato al collaudo finale della 1.0 |
+| 7. RESET durante il ciclo | OK (ridotto) | Dopo l'uscita dal portale, al risveglio 1: `Deriva stimata: +1,56 % (prima misura)`. RESET a ciclo avviato rinviato al collaudo finale della 1.0 |
+| 8. Password mai in seriale | OK | Ricerca della password della rete di casa nel registro, fatta da Flavio senza mostrarla: 0 occorrenze. Nel registro compare solo la password dell'hotspot, come previsto |
+| 9. Stacco dell'USB | OK | Monitor chiuso e USB staccata durante il sonno dopo il risveglio 15: sul display è rimasta la schermata 4 con `Aggiornato alle 22:12`, `Dom 20/12/2026`, `Risvegli: 15 (falliti: 0)`, `Ultima connessione: OK, 3,6 s`, `Deriva stimata: +1,1 %`, `Risvegli anticipati: 0`, `Prossimo aggiornamento: 22:14`, coerente con la seriale |
+
+**Misure (blocco statistiche dopo 12 risvegli, tutti riusciti)**
+
+| Grandezza | Minimo | Media | Massimo | v0.3 |
+| --- | --- | --- | --- | --- |
+| Associazione | 357 ms | 362 ms | 369 ms | 456–531 ms |
+| Indirizzo IP | 1528 ms | 1530 ms | 1534 ms | 1531–1764 ms |
+| DNS | 51 ms | 75 ms | 201 ms | 52–393 ms |
+| HTTPS | 1170 ms | 1292 ms | 1577 ms | 1947–3996 ms |
+| NTP | 101 ms | 174 ms | 268 ms | 380–4901 ms |
+| Radio accesa | 3,3 s | 3,5 s | 3,8 s | 4,8–10,5 s |
+| Deriva misurata | +0,99 % | +1,22 % | +1,78 % | +0,84 – +1,97 % |
+| Ritardo sull'ora | +1,6 s | +2,2 s | +2,5 s | (anticipo 0,6–2,3 s) |
+
+**Osservazioni**
+
+- **Puntualità**: con la correzione della deriva il risveglio cade tra 0,4 s prima e 0,5 s dopo l'istante pianificato; dal risveglio 6 in poi entro ±0,2 s. Nella v0.3, senza correzione, l'anticipo era tra 0,6 e 2,3 s. Il ritardo sull'ora è quindi quasi tutto margine (2 s nel ciclo rapido).
+- **Deriva stimata**: la prima misura (+1,56 %) viene da un sonno di soli 30 s ed è la meno precisa; la media mobile è poi scesa a +1,10 % dopo 12 risvegli e +1,09 % dopo 15, vicina alla media della v0.3 (+1,28 %). Da riguardare nel rodaggio a 60 minuti, dove una misura vale su un sonno 30 volte più lungo.
+- **NTP**: il client del progetto toglie del tutto l'attesa casuale del client SNTP del core; la radio accesa è ora dominata dall'indirizzo IP (1,53 s) e dalla prova HTTPS (1,2–1,6 s).
+- **Seriale, dettagli di forma** (nessun effetto sul comportamento):
+  - Gli orari con i decimi sono troncati, le durate arrotondate, quindi le righe `Puntualita'` e `Ritardo sull'ora` possono differire di un decimo. Al risveglio 1: `risveglio alle 21:44:01,5` e `Ritardo sull'ora piena delle 21:44: +1,6 s`.
+  - Il sonno della riga riassuntiva è calcolato prima del refresh del display (circa 3,5 s prima), quindi è più lungo di quello effettivo della riga `Deep sleep per`. Al risveglio 1: 116,6 s contro 113,0 s programmati. La scelta è voluta e commentata nel codice.
+- **Schermata 4**: il titolo resta `Almanacco v0.3`, come previsto dal §6 (schermate invariate salvo due righe).
 
 ## 13. Revisioni
 
@@ -229,3 +257,4 @@ Chi implementa calcola i valori esatti dei pacchetti di prova e può aggiungere 
 | --- | --- | --- |
 | 0.3.1 | 14/12/2026 | Prima stesura: client NTP del progetto, NTP solo con DNS riuscito, risveglio dopo l'ora piena con margine, correzione della deriva e controllo prima della radio |
 | 0.3.1 | 20/12/2026 | Durante l'implementazione, decisione di Flavio: tolto il controllo prima della radio, che non può accorgersi di un anticipo perché timer e ora interna contano con lo stesso oscillatore; al suo posto il controllo dopo l'NTP con breve sonno senza aggiornamento (§5.4). Ritardo sull'ora misurato sull'istante del risveglio (§5.5). Aggiornati §5.4, §5.5, §6, §7, §8, §9 (casi 4 e 7), §11 |
+| 0.3.1 | 20/12/2026 | Collaudo al banco minimo compilato (§12): casi 1, 2, 3, 4, 8, 9 OK, caso 7 OK in forma ridotta; casi 5, 6 e 7 completo rinviati al collaudo finale prima della 1.0 (§11) |

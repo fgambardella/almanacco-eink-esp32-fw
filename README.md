@@ -209,6 +209,8 @@ La procedura della v0.3.1 è nel §10 della [specifica](docs/specs/almanacco-spe
 3. `pio device monitor --filter time --filter log2file`.
 4. Premi RESET con il monitor aperto (verifiche automatiche nel registro), lascia scadere il portale, poi esegui i casi del §9 della specifica nell'ordine 1, 4, 2, 3, 5, 6, 7, 8, 9. Il caso 4 ora controlla che **non** compaia nessun breve sonno (specifica rivista il 20/12/2026, §5.4).
 
+Il 20/12/2026 è stato eseguito un **collaudo minimo**, con le sole funzioni nuove della v0.3.1: casi 1, 2, 3, 4, 8 e 9 OK, caso 7 OK in forma ridotta. I casi 5, 6 e 7 completo sono rinviati al collaudo finale prima della 1.0. Esiti e misure sono nel §12 della specifica.
+
 Seriale attesa all'avvio dal portale con `lolin_d32_fast` (estratto):
 
 ```
@@ -353,6 +355,7 @@ Quando il display è bianco, **stacca l'USB e riponi il pannello**.
 - **Password della rete in chiaro nella flash** (limite accettato nel prototipo, §10 della specifica). Chi ha la scheda in mano può leggerla.
 - Il collegamento alla rete di casa sposta l'hotspot sul canale del router: il telefono può staccarsi per un momento.
 - **Ciclo reale a 60 minuti non collaudato**: solo la prova rapida a 2 minuti; la logica oraria è coperta dalle verifiche automatiche. Da osservare nel rodaggio a batteria: ritardo sull'ora intorno ai 30 s, deriva stimata stabile, nessun `anticipo non corretto`, breve sonno dopo l'NTP al primo risveglio dopo il portale se l'anticipo supera i 38 s circa.
+- **Errori di rete non collaudati con la v0.3.1**: internet assente, router spento e RESET a ciclo avviato (casi 5, 6 e 7 completo del §9 della specifica) sono rinviati al collaudo finale prima della 1.0.
 - **Server NTP del prodotto**: il NTP Pool chiede a chi distribuisce dispositivi di usare una propria "vendor zone" invece di `pool.ntp.org`. Non riguarda il prototipo; da considerare prima di vendere cornici.
 - **Nessuna pausa notturna**: la cornice si aggiorna 24 ore su 24 (decisione rinviata al blocco batteria).
 - **Statistiche perse con RESET**: stanno nella memoria RTC, che si azzera; il registro completo è nel file del monitor seriale.
