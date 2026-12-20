@@ -41,7 +41,8 @@ RefreshOutcome showNotConfigured();
 
 // Schermata 4 "Prova del ciclo orario", a ogni risveglio dal timer:
 // ultimo aggiornamento riuscito, contatori, esito dell'ultimo tentativo,
-// deriva e ora del prossimo aggiornamento (nextUpdateLine).
+// deriva stimata, risvegli anticipati e ora del prossimo aggiornamento
+// (nextUpdateLine).
 RefreshOutcome showCycle(const cycle_state::State& st, const String& nextUpdateLine);
 
 }  // namespace screens

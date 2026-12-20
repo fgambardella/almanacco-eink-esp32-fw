@@ -4,29 +4,13 @@
 #include "time_sync.h"
 
 #include <Arduino.h>
-#include <esp_sntp.h>
 #include <esp_timer.h>
 #include <sys/time.h>
 
-#include <atomic>
-
 #include "board_pins.h"
+#include "ntp_client.h"
 
 namespace time_sync {
-
-namespace {
-
-// La risposta NTP arriva nel task di rete di lwIP, non in quello che
-// aspetta: per questo il segnale è atomico.
-std::atomic<bool> g_synced{false};
-
-// Chiamata dal client SNTP subito DOPO aver impostato l'ora interna con
-// quella ricevuta (modalità immediata, la predefinita).
-void onTimeSynced(struct timeval* /*tv*/) {
-  g_synced.store(true);
-}
-
-}  // namespace
 
 void applyTimeZone() {
   setenv("TZ", TIME_ZONE_POSIX, 1);
@@ -41,55 +25,30 @@ int64_t nowUs() {
 
 SyncResult sync() {
   SyncResult r;
-  Serial.printf("NTP: richiesta a %s (riserva %s)\n", NTP_SERVER_PRIMARY, NTP_SERVER_BACKUP);
-
-  // Per misurare lo scarto serve l'ora interna "come sarebbe stata" al
-  // momento della risposta. Annotiamo ora interna e timer monotono
-  // (esp_timer, dal quarzo da 40 MHz, che la sincronizzazione non tocca):
-  // all'arrivo della risposta l'ora interna senza correzione sarebbe
-  // internalBefore + tempo trascorso sul timer monotono.
-  const int64_t internalBeforeUs = nowUs();
-  const int64_t monoBeforeUs = esp_timer_get_time();
-  const uint32_t start = millis();
-
-  g_synced.store(false);
-  esp_sntp_set_time_sync_notification_cb(onTimeSynced);
-  // Il router può proporre i propri server NTP via DHCP (opzione 42): li
-  // ignoriamo, così i server usati sono sempre quelli della specifica.
-  esp_sntp_servermode_dhcp(false);
-  esp_sntp_setoperatingmode(ESP_SNTP_OPMODE_POLL);
-  esp_sntp_setservername(0, NTP_SERVER_PRIMARY);
-  esp_sntp_setservername(1, NTP_SERVER_BACKUP);
-  esp_sntp_init();
-
-  // Conta solo una risposta arrivata in questa veglia (§5.4): l'ora interna
-  // mantenuta dall'orologio RTC non è una sincronizzazione.
-  while (!g_synced.load() && millis() - start < NTP_TIMEOUT_MS) {
-    delay(10);
+  const ntp_client::QueryResult q = ntp_client::query();
+  r.durationMs = q.durationMs;
+  if (!q.ok) {
+    Serial.printf("NTP: ERRORE ora non ricevuta, %lu ms\n", static_cast<unsigned long>(r.durationMs));
+    return r;
   }
-  // Letti insieme, subito dopo la risposta: la loro differenza col punto di
-  // partenza dà lo scarto senza dipendere da quando li leggiamo.
-  const int64_t internalAfterUs = nowUs();
-  const int64_t monoAfterUs = esp_timer_get_time();
-  r.durationMs = millis() - start;
-  r.ok = g_synced.load();
 
-  // Fermato in ogni caso: un client SNTP ancora attivo riproverebbe da solo
-  // con la radio che stiamo per spegnere.
-  esp_sntp_stop();
+  // Ora NTP adesso: quella all'arrivo della risposta più il tempo passato da
+  // allora sul timer monotono (esp_timer, dal quarzo da 40 MHz). Ora interna
+  // e timer si leggono uno dopo l'altro, così lo scarto non dipende da
+  // quanto è passato dall'arrivo della risposta.
+  const int64_t internalUs = nowUs();
+  const int64_t ntpUs = q.utcUs + (esp_timer_get_time() - q.monoUs);
+  struct timeval tv;
+  tv.tv_sec = static_cast<time_t>(ntpUs / 1000000LL);
+  tv.tv_usec = static_cast<suseconds_t>(ntpUs % 1000000LL);
+  settimeofday(&tv, nullptr);
+  r.ok = true;
+  // Positivo se l'ora interna era avanti (§5.5 della v0.3).
+  r.offsetS = static_cast<double>(internalUs - ntpUs) / 1e6;
 
-  if (r.ok) {
-    const int64_t wouldHaveBeenUs = internalBeforeUs + (monoAfterUs - monoBeforeUs);
-    r.offsetS = static_cast<double>(wouldHaveBeenUs - internalAfterUs) / 1e6;
-    char when[40];
-    formatLocal(when, sizeof(when), static_cast<time_t>(internalAfterUs / 1000000LL),
-                "%d/%m/%Y %H:%M:%S %Z");
-    Serial.printf("NTP: OK, %lu ms, ora locale %s\n", static_cast<unsigned long>(r.durationMs),
-                  when);
-  } else {
-    Serial.printf("NTP: ERRORE ora non ricevuta entro %lu ms\n",
-                  static_cast<unsigned long>(r.durationMs));
-  }
+  char when[40];
+  formatLocal(when, sizeof(when), tv.tv_sec, "%d/%m/%Y %H:%M:%S %Z");
+  Serial.printf("NTP: OK, %lu ms, ora locale %s\n", static_cast<unsigned long>(r.durationMs), when);
   return r;
 }
 

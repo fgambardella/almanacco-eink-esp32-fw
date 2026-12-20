@@ -414,14 +414,20 @@ RefreshOutcome showCycle(const cycle_state::State& st, const String& nextUpdateL
       drawFitted(text, kMarginX, y);
     }
 
+    // Deriva stimata, quella usata per correggere i sonni (§6 della v0.3.1).
     y += kLine12;
-    if (st.lastDriftValid) {
+    if (st.driftEstimateValid) {
       char drift[16];
-      time_sync::formatDecimal(drift, sizeof(drift), st.lastDriftPct, 1, true);
-      snprintf(line, sizeof(line), "Deriva: %s %%", drift);
+      time_sync::formatDecimal(drift, sizeof(drift), st.driftEstimatePct, 1, true);
+      snprintf(line, sizeof(line), "Deriva stimata: %s %%", drift);
     } else {
-      snprintf(line, sizeof(line), "Deriva: non ancora misurata");
+      snprintf(line, sizeof(line), "Deriva stimata: non ancora misurata");
     }
+    display.setCursor(kMarginX, y);
+    display.print(line);
+
+    y += kLine12;
+    snprintf(line, sizeof(line), "Risvegli anticipati: %lu", static_cast<unsigned long>(st.earlyCount));
     display.setCursor(kMarginX, y);
     display.print(line);
 

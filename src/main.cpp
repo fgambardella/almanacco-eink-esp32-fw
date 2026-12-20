@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Flavio Gambardella
 
-// Almanacco firmware v0.3.0 "Ora e risveglio orario".
+// Almanacco firmware v0.3.1 "NTP nostro e risveglio dopo l'ora".
 //
 // Dopo un'accensione o un RESET la cornice apre il portale di
 // configurazione della v0.2. Alla chiusura, se c'è una rete salvata,
 // sincronizza l'ora con NTP ed entra nel ciclo di aggiornamento: deep sleep,
-// risveglio dal timer allo scoccare di ogni ora (ogni 2 minuti
-// nell'ambiente di prova rapida lolin_d32_fast), prova di connettività,
-// sincronizzazione dell'ora, schermata di prova, di nuovo deep sleep. Ai
-// risvegli dal timer il portale non si apre. A ogni risveglio la seriale
-// riporta i tempi della connessione e la deriva del timer del deep sleep.
+// risveglio dal timer poco dopo ogni ora piena (30 s; ogni 2 minuti, 2 s
+// dopo il minuto pari, nell'ambiente di prova rapida lolin_d32_fast), prova
+// di connettività, sincronizzazione dell'ora, schermata di prova, di nuovo
+// deep sleep. Ai risvegli dal timer il portale non si apre. Il sonno è
+// corretto con la deriva stimata del timer; se dopo l'NTP risulta che la
+// cornice è ancora prima dell'ora piena, torna a dormire senza aggiornare.
+// A ogni risveglio la seriale riporta i tempi della connessione, il ritardo
+// sull'ora piena e la deriva del timer del deep sleep.
 //
 // Compilato con ALMANACCO_CLEAR_SCREEN (ambiente lolin_d32_clear) diventa la
 // "modalità pulizia schermo": riporta il display tutto a bianco, senza
@@ -41,7 +44,7 @@
 
 namespace {
 
-constexpr const char* kFirmwareBanner = "Almanacco firmware v0.3.0 ora-risveglio";
+constexpr const char* kFirmwareBanner = "Almanacco firmware v0.3.1 ora-risveglio";
 
 const char* resetReasonText(esp_reset_reason_t reason) {
   switch (reason) {
@@ -111,15 +114,25 @@ void radioOff() {
   Serial.println("WiFi spento");
 }
 
-// Istante del prossimo risveglio (§5.4): allineato ai multipli
-// dell'intervallo se l'ora è stata sincronizzata almeno una volta, anche se
-// questa volta la sincronizzazione è fallita (si usa l'ora interna);
-// altrimenti sonno fisso, perché non si sa che ore sono.
-int64_t planNextWakeUs(const cycle_state::State& st) {
-  const int64_t now = time_sync::nowUs();
+// Deriva stimata in uso per correggere i sonni: 0 finché non è misurata.
+double driftEstimatePct(const cycle_state::State& st) {
+  return st.driftEstimateValid ? st.driftEstimatePct : 0.0;
+}
+
+// Istante del prossimo risveglio (§5.4 della v0.3, §5.2 della v0.3.1):
+// ora piena di riferimento più il margine se l'ora è stata sincronizzata
+// almeno una volta, anche se questa volta la sincronizzazione è fallita (si
+// usa l'ora reale stimata); altrimenti sonno fisso, perché non si sa che ore
+// sono, e nessuna ora piena di riferimento. Annota il riferimento nello
+// stato e azzera il conto dei brevi sonni.
+int64_t planNextWakeUs(cycle_state::State& st) {
+  const int64_t now = cycle_state::realNowUs();
+  st.shortSleeps = 0;
   if (st.everSynced) {
-    return scheduler::nextAlignedWakeS(now, CYCLE_TIMING) * kUs;
+    st.referenceS = scheduler::nextReferenceS(now, CYCLE_TIMING);
+    return scheduler::wakeForReferenceUs(st.referenceS, CYCLE_TIMING);
   }
+  st.referenceS = 0;
   return now + static_cast<int64_t>(CYCLE_TIMING.fallbackSleepS) * kUs;
 }
 
@@ -146,9 +159,15 @@ void formatTimeTenths(char* out, size_t size, int64_t us) {
   snprintf(out, size, "%s,%d", hms, static_cast<int>((us % kUs) / 100000));
 }
 
-// Dopo una sincronizzazione riuscita a un risveglio: deriva del timer
-// (§5.5) e puntualità del risveglio rispetto all'istante previsto.
-void measureAfterSync(cycle_state::State& st, const time_sync::SyncResult& sync) {
+// Secondi con un decimale e il segno: "+1,8".
+void formatSignedSeconds(char* out, size_t size, int64_t us) {
+  time_sync::formatDecimal(out, size, static_cast<double>(us) / 1e6, 1, true);
+}
+
+// Dopo una sincronizzazione riuscita a un risveglio: puntualità rispetto
+// all'istante previsto e ritardo sull'ora piena di riferimento (§5.5 della
+// v0.3.1). Restituisce true se il ritardo è stato misurato.
+bool measureDelay(cycle_state::State& st, int64_t* delayUs) {
   // L'istante del risveglio in ora NTP: ora attuale meno il tempo da
   // quando il chip si è avviato (esp_timer parte da zero a ogni avvio; il
   // caricamento del firmware dalla flash, prima, dura qualche decimo).
@@ -163,23 +182,42 @@ void measureAfterSync(cycle_state::State& st, const time_sync::SyncResult& sync)
   Serial.printf("Puntualita': risveglio alle %s (ora NTP, circa), previsto alle %s: %s s %s\n",
                 wakeText, expectedText, deltaText, deltaS < 0 ? "in anticipo" : "in ritardo");
 
+  if (st.referenceS == 0) {
+    return false;  // sonno non allineato: nessuna ora piena di riferimento
+  }
+  *delayUs = wakeNtpUs - st.referenceS * kUs;
+  st.stats.delayS.add(static_cast<float>(*delayUs) / 1e6f);
+  char refText[8];
+  char delayText[16];
+  time_sync::formatLocal(refText, sizeof(refText), static_cast<time_t>(st.referenceS), "%H:%M");
+  formatSignedSeconds(delayText, sizeof(delayText), *delayUs);
+  // Negativo se il timer ha svegliato la cornice prima dell'ora piena: non
+  // è ancora un problema, conta l'ora in cui la cornice lavora, che si
+  // controlla subito dopo (checkAfterSync).
+  Serial.printf("Ritardo sull'ora piena delle %s: %s s\n", refText, delayText);
+  return true;
+}
+
+// Dopo una sincronizzazione riuscita a un risveglio: deriva del timer
+// (§5.5 della v0.3). Restituisce true se è stata misurata.
+bool measureDrift(cycle_state::State& st, const time_sync::SyncResult& sync, float* driftPct) {
   // Lo scarto dell'ora interna si è accumulato su tutti i sonni dall'ultima
-  // sincronizzazione riuscita (uno solo, se l'ultima veglia l'ha ricevuta).
-  // Mentre la cornice è sveglia l'ora interna la conta il quarzo da 40 MHz,
-  // che non deriva in modo apprezzabile.
+  // sincronizzazione riuscita (uno solo, se l'ultima veglia l'ha ricevuta),
+  // brevi sonni compresi. Mentre la cornice è sveglia l'ora interna la conta
+  // il quarzo da 40 MHz, che non deriva in modo apprezzabile.
   const double sleptS = static_cast<double>(st.sleepSinceSyncUs) / 1e6;
   if (sleptS <= 0.0) {
     Serial.println("Deriva: non misurabile (nessun sonno dall'ultima sincronizzazione)");
-    return;
+    return false;
   }
-  const double driftPct = sync.offsetS / sleptS * 100.0;
+  const double pct = sync.offsetS / sleptS * 100.0;
   char offsetText[16];
   char sleptText[16];
   char driftText[16];
   time_sync::formatDecimal(offsetText, sizeof(offsetText),
                            sync.offsetS < 0 ? -sync.offsetS : sync.offsetS, 1);
   time_sync::formatDecimal(sleptText, sizeof(sleptText), sleptS, 0);
-  time_sync::formatDecimal(driftText, sizeof(driftText), driftPct, 2, true);
+  time_sync::formatDecimal(driftText, sizeof(driftText), pct, 2, true);
   Serial.printf("Deriva: ora interna %s di %s s su %s s di sonno (%s %%)",
                 sync.offsetS < 0 ? "indietro" : "avanti", offsetText, sleptText, driftText);
   if (st.sleepsSinceSync > 1) {
@@ -187,66 +225,122 @@ void measureAfterSync(cycle_state::State& st, const time_sync::SyncResult& sync)
                   static_cast<unsigned long>(st.sleepsSinceSync));
   }
   Serial.println();
+  st.stats.driftPct.add(static_cast<float>(pct));
+  *driftPct = static_cast<float>(pct);
+  return true;
+}
 
-  st.stats.driftPct.add(static_cast<float>(driftPct));
-  st.lastDriftValid = true;
-  st.lastDriftPct = static_cast<float>(driftPct);
+// Aggiorna la deriva stimata con una misura (§5.3 della v0.3.1).
+void updateDriftEstimate(cycle_state::State& st, float measuredPct) {
+  const scheduler::DriftUpdate u =
+      scheduler::updateDriftEstimate(st.driftEstimateValid, st.driftEstimatePct, measuredPct);
+  char measured[16];
+  char before[16];
+  char after[16];
+  time_sync::formatDecimal(measured, sizeof(measured), measuredPct, 2, true);
+  time_sync::formatDecimal(before, sizeof(before), st.driftEstimatePct, 2, true);
+  time_sync::formatDecimal(after, sizeof(after), u.estimatePct, 2, true);
+  if (u.anomalous) {
+    char limit[16];
+    time_sync::formatDecimal(limit, sizeof(limit), DRIFT_MAX_PLAUSIBLE_PCT, 0);
+    if (st.driftEstimateValid) {
+      Serial.printf("Deriva: misura %s %% anomala (oltre +-%s %%), deriva stimata invariata %s %%\n",
+                    measured, limit, before);
+    } else {
+      Serial.printf("Deriva: misura %s %% anomala (oltre +-%s %%), deriva stimata non ancora misurata\n",
+                    measured, limit);
+    }
+    return;
+  }
+  if (st.driftEstimateValid) {
+    Serial.printf("Deriva stimata: %s %% (era %s %%, misura %s %%)\n", after, before, measured);
+  } else {
+    Serial.printf("Deriva stimata: %s %% (prima misura)\n", after);
+  }
+  st.driftEstimateValid = true;
+  st.driftEstimatePct = u.estimatePct;
 }
 
 // Registra una sincronizzazione riuscita: da qui riparte il conto dei sonni
-// per la prossima misura della deriva.
+// per la prossima misura della deriva, e l'ora interna è di nuovo quella
+// reale.
 void recordSync(cycle_state::State& st) {
   st.everSynced = true;
   st.lastSyncS = time_sync::nowUs() / kUs;
   st.sleepSinceSyncUs = 0;
   st.sleepsSinceSync = 0;
+  st.internalAheadUs = 0;
 }
 
-// Riga riassuntiva del risveglio (§5.6), solo ASCII.
-void printWakeSummary(const cycle_state::State& st, const time_sync::SyncResult& sync,
-                      bool syncTried, bool driftMeasured, int64_t wakeAtUs) {
+// Esito del tentativo NTP di una veglia, per la riga riassuntiva.
+enum class NtpStatus : uint8_t { kNotTried, kNotTriedDns, kOk, kError };
+
+// Deriva stimata per la riga riassuntiva: "+1,27 %" o "non ancora misurata".
+void formatEstimate(char* out, size_t size, const cycle_state::State& st) {
+  if (st.driftEstimateValid) {
+    char value[16];
+    time_sync::formatDecimal(value, sizeof(value), st.driftEstimatePct, 2, true);
+    snprintf(out, size, "%s %%", value);
+  } else {
+    snprintf(out, size, "non ancora misurata");
+  }
+}
+
+// Riga riassuntiva del risveglio (§5.6 della v0.3, §5.5 della v0.3.1),
+// solo ASCII.
+void printWakeSummary(const cycle_state::State& st, cycle_state::Outcome outcome,
+                      const time_sync::SyncResult& sync, NtpStatus ntp, bool delayMeasured,
+                      int64_t delayUs, int64_t wakeAtUs) {
+  char resultText[48] = "";
+  if (outcome != cycle_state::Outcome::kOk) {
+    snprintf(resultText, sizeof(resultText), "esito errore (%s), ",
+             cycle_state::outcomeText(outcome));
+  }
+  char ntpText[40];
+  switch (ntp) {
+    case NtpStatus::kNotTried: snprintf(ntpText, sizeof(ntpText), "NTP non tentato"); break;
+    case NtpStatus::kNotTriedDns:
+      snprintf(ntpText, sizeof(ntpText), "NTP non tentato (DNS fallito)");
+      break;
+    case NtpStatus::kOk:
+      snprintf(ntpText, sizeof(ntpText), "NTP OK %lu ms", static_cast<unsigned long>(sync.durationMs));
+      break;
+    case NtpStatus::kError: snprintf(ntpText, sizeof(ntpText), "NTP ERRORE"); break;
+  }
   char radioText[16];
   time_sync::formatDecimal(radioText, sizeof(radioText), st.lastRadioMs / 1000.0, 1);
-  char ntpText[32];
-  if (!syncTried) {
-    snprintf(ntpText, sizeof(ntpText), "NTP non tentato");
-  } else if (sync.ok) {
-    snprintf(ntpText, sizeof(ntpText), "NTP OK %lu ms", static_cast<unsigned long>(sync.durationMs));
-  } else {
-    snprintf(ntpText, sizeof(ntpText), "NTP ERRORE");
-  }
-  char driftText[32];
-  if (driftMeasured) {
+  char delayText[24];
+  if (delayMeasured) {
     char value[16];
-    time_sync::formatDecimal(value, sizeof(value), st.lastDriftPct, 2, true);
-    snprintf(driftText, sizeof(driftText), "deriva %s %%", value);
+    formatSignedSeconds(value, sizeof(value), delayUs);
+    snprintf(delayText, sizeof(delayText), "%s s", value);
   } else {
-    snprintf(driftText, sizeof(driftText), "deriva non misurata");
+    snprintf(delayText, sizeof(delayText), "non misurato");
   }
-  char resultText[48];
-  if (st.lastOutcome == cycle_state::Outcome::kOk) {
-    snprintf(resultText, sizeof(resultText), "OK");
-  } else {
-    snprintf(resultText, sizeof(resultText), "errore (%s)",
-             cycle_state::outcomeText(st.lastOutcome));
-  }
+  char driftText[24];
+  formatEstimate(driftText, sizeof(driftText), st);
   char wakeText[12];
   time_sync::formatLocal(wakeText, sizeof(wakeText), static_cast<time_t>(wakeAtUs / kUs),
                          "%H:%M:%S");
-  const long sleepS = static_cast<long>((wakeAtUs - time_sync::nowUs() + kUs / 2) / kUs);
+  // Sonno calcolato adesso, prima del refresh; la riga "Deep sleep per"
+  // riporta quello effettivo.
+  char sleepText[16];
+  const int64_t realSleepUs = wakeAtUs - cycle_state::realNowUs();
+  time_sync::formatDecimal(sleepText, sizeof(sleepText),
+                           scheduler::programmedSleepUs(realSleepUs, driftEstimatePct(st)) / 1e6, 1);
 
-  Serial.printf("Risveglio %lu (falliti %lu): esito %s, %s, radio accesa %s s, %s; "
-                "prossimo alle %s (sonno %ld s)\n",
+  Serial.printf("Risveglio %lu (falliti %lu, anticipati %lu): %s%s, radio accesa %s s, "
+                "ritardo sull'ora %s, deriva stimata %s; prossimo alle %s (sonno %s s programmati)\n",
                 static_cast<unsigned long>(st.wakeCount), static_cast<unsigned long>(st.failedCount),
-                resultText, ntpText, radioText, driftText, wakeText,
-                sleepS);
+                static_cast<unsigned long>(st.earlyCount), resultText, ntpText, radioText, delayText,
+                driftText, wakeText, sleepText);
 }
 
 // Percorso del portale (§5.2): dopo un'accensione, un RESET o un caricamento.
 [[noreturn]] void runPortalPath() {
 #ifdef ALMANACCO_FAST_CYCLE
-  // Verifiche automatiche del calcolo del sonno e dell'ora legale (§5.4.1),
-  // solo nell'ambiente rapido e solo all'avvio dal portale.
+  // Verifiche automatiche (§7 della v0.3.1), solo nell'ambiente rapido e
+  // solo all'avvio dal portale.
   self_check::run();
 #endif
 
@@ -281,17 +375,21 @@ void printWakeSummary(const cycle_state::State& st, const time_sync::SyncResult&
   }
 
   // Da qui la cornice entra nel ciclo, anche se la prova è fallita: si
-  // riprova al prossimo risveglio. Lo stato del ciclo riparte da zero.
+  // riprova al prossimo risveglio. Lo stato del ciclo riparte da zero,
+  // deriva stimata compresa.
   cycle_state::reset();
   cycle_state::State& st = cycle_state::state();
 
-  // NTP solo se la cornice è collegata alla rete (passi 1 e 2 riusciti).
+  // NTP solo se il DNS è riuscito (§4 della v0.3.1): senza DNS non si
+  // risolve nemmeno il nome del server NTP.
   time_sync::SyncResult sync;
-  if (check.credentialsValid()) {
+  if (check.dnsOk()) {
     sync = time_sync::sync();
     if (sync.ok) {
       recordSync(st);
     }
+  } else if (check.credentialsValid()) {
+    Serial.println("NTP non tentato (DNS fallito)");
   }
   radioOff();
 
@@ -314,23 +412,97 @@ void printWakeSummary(const cycle_state::State& st, const time_sync::SyncResult&
   scheduler::sleepUntil(wakeAtUs);
 }
 
-// Veglia dal timer (§5.3): niente portale, un solo tentativo, poi di nuovo
-// deep sleep in ogni caso.
+// Ora reale stimata del risveglio (§5.3 della v0.3.1): fino all'arrivo
+// dell'ora NTP l'ora reale è l'ora interna meno l'anticipo accumulato
+// secondo la deriva stimata. Serve a pianificare il prossimo sonno se l'NTP
+// fallisce. Non può accorgersi di un risveglio in anticipo: timer e ora
+// interna contano con lo stesso oscillatore, quindi la stima coincide con
+// l'istante pianificato. L'anticipo si vede solo con l'ora NTP
+// (correctIfEarly).
+void estimateRealTime(cycle_state::State& st) {
+  // Tempo dal risveglio sul timer esp_timer (parte da zero a ogni avvio e
+  // conta con il quarzo): comprende l'attesa della seriale.
+  const int64_t awakeUs = esp_timer_get_time();
+  const int64_t internalNowUs = time_sync::nowUs();
+  const int64_t internalWakeUs = internalNowUs - awakeUs;
+  const int64_t realWakeUs = scheduler::estimateRealWakeUs(
+      st.sleepStartRealUs, internalWakeUs - st.sleepStartUs, driftEstimatePct(st));
+  st.internalAheadUs = internalWakeUs - realWakeUs;
+
+  char nowText[16];
+  char wakeText[16];
+  char expectedText[16];
+  char sleptAtText[16];
+  formatTimeTenths(nowText, sizeof(nowText), internalNowUs);
+  formatTimeTenths(wakeText, sizeof(wakeText), realWakeUs);
+  formatTimeTenths(expectedText, sizeof(expectedText), st.expectedWakeUs);
+  formatTimeTenths(sleptAtText, sizeof(sleptAtText), st.sleepStartUs);
+  if (!st.everSynced) {
+    Serial.printf("Risveglio %lu dal timer: ora interna %s (mai sincronizzata), "
+                  "addormentata alle %s\n",
+                  static_cast<unsigned long>(st.wakeCount), nowText, sleptAtText);
+    return;
+  }
+  char refText[24] = "";
+  if (st.referenceS != 0) {
+    char hhmm[8];
+    time_sync::formatLocal(hhmm, sizeof(hhmm), static_cast<time_t>(st.referenceS), "%H:%M");
+    snprintf(refText, sizeof(refText), " per le %s", hhmm);
+  }
+  Serial.printf("Risveglio %lu dal timer: ora interna %s; risveglio alle %s (ora reale stimata), "
+                "previsto alle %s%s (addormentata alle %s)\n",
+                static_cast<unsigned long>(st.wakeCount), nowText, wakeText, expectedText, refText,
+                sleptAtText);
+}
+
+// Controllo dopo la sincronizzazione (§5.4 della v0.3.1): se con l'ora vera
+// la cornice sta lavorando prima dell'ora piena di riferimento, niente
+// aggiornamento (niente display; dalla v0.4 niente richiesta dei dati):
+// breve sonno fino all'ora piena più il margine, con la deriva stimata
+// appena aggiornata, e al risveglio ciclo completo. Al massimo
+// MAX_SHORT_SLEEPS volte di seguito per la stessa ora piena, poi si
+// prosegue comunque. Restituisce true se ha programmato il breve sonno: in
+// quel caso il chiamante chiude la veglia e dorme fino a *wakeAtUs.
+bool correctIfEarly(cycle_state::State& st, int64_t* wakeAtUs) {
+  const int64_t nowUs = time_sync::nowUs();
+  const scheduler::AfterSyncCheck c = scheduler::checkAfterSync(
+      nowUs, st.referenceS, st.shortSleeps, driftEstimatePct(st), CYCLE_TIMING);
+  if (!c.early) {
+    return false;
+  }
+  char nowText[16];
+  char refText[8];
+  char earlyText[16];
+  formatTimeTenths(nowText, sizeof(nowText), nowUs);
+  time_sync::formatLocal(refText, sizeof(refText), static_cast<time_t>(st.referenceS), "%H:%M");
+  time_sync::formatDecimal(earlyText, sizeof(earlyText), static_cast<double>(c.earlyUs) / 1e6, 1);
+  if (!c.shortSleep) {
+    // Dopo troppi brevi sonni la stima è probabilmente sbagliata: si
+    // prosegue, e l'ora piena di riferimento garantisce i dati giusti
+    // (§5.1).
+    ++st.uncorrectedCount;
+    Serial.printf("Ora vera %s: anticipo non corretto: %s s sull'ora piena delle %s "
+                  "(gia' %u brevi sonni), si prosegue\n",
+                  nowText, earlyText, refText, static_cast<unsigned>(st.shortSleeps));
+    return false;
+  }
+  ++st.earlyCount;
+  ++st.shortSleeps;
+  Serial.printf("Ora vera %s: in anticipo di %s s sull'ora piena delle %s, breve sonno senza "
+                "aggiornamento\n",
+                nowText, earlyText, refText);
+  *wakeAtUs = scheduler::wakeForReferenceUs(st.referenceS, CYCLE_TIMING);
+  return true;
+}
+
+// Veglia dal timer (§5.3 della v0.3): niente portale, un solo tentativo,
+// poi di nuovo deep sleep in ogni caso.
 [[noreturn]] void runCycleWake() {
   cycle_state::State& st = cycle_state::state();
   ++st.wakeCount;
 
-  // 1. Ora interna (prima della sincronizzazione) e risveglio previsto.
-  char nowText[16];
-  char expectedText[16];
-  char sleptAtText[16];
-  formatTimeTenths(nowText, sizeof(nowText), time_sync::nowUs());
-  formatTimeTenths(expectedText, sizeof(expectedText), st.expectedWakeUs);
-  formatTimeTenths(sleptAtText, sizeof(sleptAtText), st.sleepStartUs);
-  Serial.printf("Risveglio %lu dal timer: ora interna %s%s, risveglio previsto alle %s "
-                "(addormentata alle %s)\n",
-                static_cast<unsigned long>(st.wakeCount), nowText,
-                st.everSynced ? "" : " (mai sincronizzata)", expectedText, sleptAtText);
+  // 1. Ora reale stimata, per pianificare il sonno se l'NTP fallisce.
+  estimateRealTime(st);
 
   // 2. Caso anomalo: nessuna rete salvata.
   const settings::Settings s = settings::load();
@@ -347,60 +519,85 @@ void printWakeSummary(const cycle_state::State& st, const time_sync::SyncResult&
   const connectivity_check::Result check =
       connectivity_check::run(s.wifiSsid.c_str(), s.wifiPass.c_str());
 
-  // 4. NTP se la cornice è collegata, anche se DNS o HTTPS sono falliti:
-  //    NTP usa UDP e può riuscire lo stesso.
+  // 4. NTP solo se il DNS è riuscito, anche se poi l'HTTPS è fallito (§4
+  //    della v0.3.1): senza DNS non si risolve il nome del server NTP.
   time_sync::SyncResult sync;
-  const bool syncTried = check.credentialsValid();
-  if (syncTried) {
+  NtpStatus ntp = NtpStatus::kNotTried;
+  if (check.dnsOk()) {
     sync = time_sync::sync();
+    ntp = sync.ok ? NtpStatus::kOk : NtpStatus::kError;
+  } else if (check.credentialsValid()) {
+    Serial.println("NTP non tentato (DNS fallito)");
+    ntp = NtpStatus::kNotTriedDns;
   }
 
-  // 6. WiFi spento prima di tutto il resto (§3).
+  // 5. WiFi spento prima di tutto il resto (§3).
   radioOff();
   st.lastRadioMs = millis() - radioStart;
 
-  // 5. Deriva e puntualità, solo con l'ora appena ricevuta. Si misura
-  //    solo se l'ora era già stata sincronizzata: altrimenti l'ora interna
-  //    partiva dal 1970 e lo scarto non direbbe nulla sul timer.
-  bool driftMeasured = false;
+  // 6. Ritardo sull'ora, deriva e deriva stimata, solo con l'ora appena
+  //    ricevuta. Si misurano solo se l'ora era già stata sincronizzata:
+  //    altrimenti l'ora interna partiva dal 1970 e lo scarto non direbbe
+  //    nulla sul timer.
+  bool delayMeasured = false;
+  int64_t delayUs = 0;
   if (sync.ok) {
     if (st.everSynced) {
-      measureAfterSync(st, sync);
-      driftMeasured = st.sleepSinceSyncUs > 0;
+      delayMeasured = measureDelay(st, &delayUs);
+      float driftPct = 0.0f;
+      if (measureDrift(st, sync, &driftPct)) {
+        updateDriftEstimate(st, driftPct);
+      }
     } else {
       Serial.println("Deriva: non misurabile (ora mai sincronizzata prima)");
     }
     recordSync(st);
   }
 
-  // 7. Stato, statistiche e riga riassuntiva.
-  cycle_state::Outcome outcome = cycle_state::outcomeFromCheck(check);
-  if (outcome == cycle_state::Outcome::kOk && !sync.ok) {
-    outcome = cycle_state::Outcome::kNoTime;
-  }
-  st.lastOutcome = outcome;
-  st.lastWifiReason = check.wifiReason;
-  st.lastAttemptS = time_sync::nowUs() / kUs;
-  if (outcome != cycle_state::Outcome::kOk) {
-    ++st.failedCount;
-  }
+  // 7. Misure di questa veglia nelle statistiche, anche se poi segue un
+  //    breve sonno: la radio è stata accesa comunque.
   cycle_state::addCheckTimes(check);
   if (sync.ok) {
     st.stats.ntpMs.add(sync.durationMs);
   }
   st.stats.radioMs.add(st.lastRadioMs);
+  cycle_state::Outcome outcome = cycle_state::outcomeFromCheck(check);
+  if (outcome == cycle_state::Outcome::kOk && !sync.ok) {
+    outcome = cycle_state::Outcome::kNoTime;
+  }
 
-  const int64_t wakeAtUs = planNextWakeUs(st);
-  printWakeSummary(st, sync, syncTried, driftMeasured, wakeAtUs);
+  // 8. Controllo dopo la sincronizzazione: prima dell'ora piena di
+  //    riferimento si torna a dormire senza aggiornare (§5.4 della v0.3.1).
+  int64_t wakeAtUs = 0;
+  if (sync.ok && correctIfEarly(st, &wakeAtUs)) {
+    printWakeSummary(st, outcome, sync, ntp, delayMeasured, delayUs, wakeAtUs);
+    if (st.wakeCount % STATS_BLOCK_EVERY_WAKES == 0) {
+      cycle_state::printStats();
+    }
+    scheduler::sleepUntil(wakeAtUs);
+  }
+
+  // 9. Stato e riga riassuntiva.
+  st.lastOutcome = outcome;
+  st.lastWifiReason = check.wifiReason;
+  st.lastAttemptS = cycle_state::realNowUs() / kUs;
+  if (outcome == cycle_state::Outcome::kOk) {
+    st.lastOkReferenceS = st.referenceS;
+  } else {
+    ++st.failedCount;
+  }
+
+  wakeAtUs = planNextWakeUs(st);
+  printWakeSummary(st, outcome, sync, ntp, delayMeasured, delayUs, wakeAtUs);
   if (st.wakeCount % STATS_BLOCK_EVERY_WAKES == 0) {
     cycle_state::printStats();
   }
 
-  // 8. Schermata 4. Un errore del display non ferma il ciclo (§6).
+  // 10. Schermata 4. Un errore del display non ferma il ciclo (§6).
   screens::showCycle(st, nextUpdateLine(st, wakeAtUs));
 
-  // 9. Deep sleep fino al prossimo risveglio, calcolato prima del refresh:
-  //    il sonno si accorcia della durata del refresh.
+  // 11. Deep sleep fino al prossimo risveglio, calcolato prima del
+  //     refresh: il sonno si accorcia della durata del refresh.
   scheduler::sleepUntil(wakeAtUs);
 }
 

@@ -2,12 +2,14 @@
 // Copyright (C) 2026 Flavio Gambardella
 
 // Verifiche automatiche all'avvio, solo nell'ambiente lolin_d32_fast
-// (§5.4.1 della specifica v0.3).
+// (§5.4.1 della specifica v0.3, §7 della v0.3.1).
 //
 // Il collaudo al banco usa il ciclo di 2 minuti, quindi la logica con le
 // costanti orarie e i cambi d'ora si verifica con istanti fissi: conversione
-// in ora locale a cavallo dei cambi d'ora del 2027 e calcolo del prossimo
-// risveglio con le costanti dell'ambiente normale.
+// in ora locale a cavallo dei cambi d'ora del 2027, calcolo del prossimo
+// risveglio con le costanti dell'ambiente normale, correzione con la deriva
+// stimata, stima dell'ora reale, controllo dopo l'NTP e validazione dei
+// pacchetti NTP costruiti a mano.
 
 #pragma once
 

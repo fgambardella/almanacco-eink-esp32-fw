@@ -2,7 +2,9 @@
 // Copyright (C) 2026 Flavio Gambardella
 
 // Ora della cornice: fuso italiano e sincronizzazione NTP (§5.4 della
-// specifica v0.3).
+// specifica v0.3). Dalla v0.3.1 la richiesta NTP la fa il client del
+// progetto (ntp_client): qui restano il fuso, l'impostazione dell'ora
+// interna e la misura dello scarto.
 //
 // L'ora interna è quella della libreria C (time(), gettimeofday()): mentre
 // la cornice è sveglia la conta il timer ad alta risoluzione, durante il
@@ -19,7 +21,7 @@ namespace time_sync {
 
 struct SyncResult {
   bool ok = false;          // true solo se in questa veglia è arrivata una risposta NTP valida
-  uint32_t durationMs = 0;  // dall'avvio del client SNTP alla risposta (o al timeout)
+  uint32_t durationMs = 0;  // dall'inizio della sincronizzazione alla risposta (o all'errore)
   // Ora interna prima della sincronizzazione meno ora NTP, in secondi:
   // positivo se l'ora interna era avanti. Valido solo se ok.
   double offsetS = 0.0;
@@ -29,10 +31,10 @@ struct SyncResult {
 // in ora locale (anche quando non c'è rete).
 void applyTimeZone();
 
-// Sincronizza l'ora con NTP. Richiede la cornice collegata alla rete (passi
-// 1-2 della prova di connettività riusciti). Bloccante, al massimo
-// NTP_TIMEOUT_MS. Alla fine il client SNTP viene fermato, così non lascia
-// timer attivi prima dello spegnimento del WiFi.
+// Sincronizza l'ora con NTP e la imposta con settimeofday(). Richiede la
+// cornice collegata alla rete e il DNS funzionante (passo 3 della prova di
+// connettività riuscito). Bloccante, al massimo NTP_SYNC_MAX_MS. Non lascia
+// nulla di attivo: nessuna richiesta periodica in background.
 SyncResult sync();
 
 // Ora interna attuale in microsecondi dal 1/1/1970 UTC.

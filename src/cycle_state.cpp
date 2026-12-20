@@ -17,7 +17,7 @@ namespace {
 // Marcatore di validità: la memoria RTC dopo l'accensione è azzerata, ma un
 // valore scelto a caso distingue anche uno stato lasciato da un firmware
 // diverso. Va cambiato se cambia la struttura State.
-constexpr uint32_t kValidMarker = 0xA1A0C003;
+constexpr uint32_t kValidMarker = 0xA1A0C031;
 
 // RTC_DATA_ATTR mette la variabile nella memoria RTC lenta: il suo valore
 // iniziale (tutto zero) viene scritto solo agli avvii che non sono un
@@ -69,6 +69,10 @@ bool isValid() {
 void reset() {
   memset(&g_state, 0, sizeof(g_state));
   g_state.marker = kValidMarker;
+}
+
+int64_t realNowUs() {
+  return time_sync::nowUs() - g_state.internalAheadUs;
 }
 
 Outcome outcomeFromCheck(const Result& check) {
@@ -126,9 +130,10 @@ void addCheckTimes(const Result& check) {
 
 void printStats() {
   const Stats& s = g_state.stats;
-  Serial.printf("--- Statistiche dopo %lu risvegli (%lu falliti) ---\n",
+  Serial.printf("--- Statistiche dopo %lu risvegli (%lu falliti, %lu anticipati) ---\n",
                 static_cast<unsigned long>(g_state.wakeCount),
-                static_cast<unsigned long>(g_state.failedCount));
+                static_cast<unsigned long>(g_state.failedCount),
+                static_cast<unsigned long>(g_state.earlyCount));
   printStatLine("Associazione", s.assocMs, "ms", 0, false);
   printStatLine("Indirizzo IP", s.ipMs, "ms", 0, false);
   printStatLine("DNS", s.dnsMs, "ms", 0, false);
@@ -136,6 +141,17 @@ void printStats() {
   printStatLine("NTP", s.ntpMs, "ms", 0, false);
   printStatLine("Radio accesa", s.radioMs, "ms", 0, false);
   printStatLine("Deriva", s.driftPct, "%", 2, true);
+  printStatLine("Ritardo ora", s.delayS, "s", 1, true);
+  Serial.printf("  Anticipi corretti con un breve sonno dopo l'NTP: %lu, anticipi non corretti: %lu\n",
+                static_cast<unsigned long>(g_state.earlyCount),
+                static_cast<unsigned long>(g_state.uncorrectedCount));
+  if (g_state.driftEstimateValid) {
+    char drift[16];
+    time_sync::formatDecimal(drift, sizeof(drift), g_state.driftEstimatePct, 2, true);
+    Serial.printf("  Deriva stimata: %s %%\n", drift);
+  } else {
+    Serial.println("  Deriva stimata: non ancora misurata (nessuna correzione)");
+  }
   Serial.println("--- Fine statistiche ---");
 }
 

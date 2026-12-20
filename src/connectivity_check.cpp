@@ -212,35 +212,14 @@ void onDnsFound(const char* /*name*/, const ip_addr_t* ipaddr, void* arg) {
 }
 
 bool runDnsStep(Result& r) {
-  const uint32_t generation = g_dnsGeneration.fetch_add(1) + 1;
-  g_dnsDone.store(false);
-  g_dnsFound.store(false);
-  g_dnsAddr.store(0);
-
   const uint32_t start = millis();
-  ip_addr_t cached;
-  // Le funzioni di lwIP vanno chiamate tenendo il blocco del suo task
-  // (core locking, attivo nel core Arduino-ESP32).
-  LOCK_TCPIP_CORE();
+  uint32_t addr = 0;
   // Svuotiamo la cache così il tempo misurato è quello di una vera
   // richiesta al server DNS, come sarà a ogni risveglio orario.
-  dns_clear_cache();
-  const err_t err = dns_gethostbyname_addrtype(CHECK_HOST, &cached, onDnsFound,
-                                               reinterpret_cast<void*>(static_cast<uintptr_t>(generation)),
-                                               LWIP_DNS_ADDRTYPE_IPV4);
-  UNLOCK_TCPIP_CORE();
-
-  if (err == ERR_OK) {
-    g_dnsAddr.store(ip_2_ip4(&cached)->addr);
-    g_dnsFound.store(true);
-  } else if (err == ERR_INPROGRESS) {
-    while (!g_dnsDone.load() && millis() - start < CHECK_DNS_TIMEOUT_MS) {
-      delay(5);
-    }
-  }
+  const bool found = resolveName(CHECK_HOST, CHECK_DNS_TIMEOUT_MS, true, &addr);
   r.dnsMs = millis() - start;
 
-  if (!g_dnsFound.load()) {
+  if (!found) {
     r.failedStep = Step::kDns;
     r.error = Error::kDnsFailed;
     Serial.printf("Passo 3 (DNS): ERRORE %s %s, %lu ms\n", errorName(r.error), CHECK_HOST,
@@ -248,7 +227,7 @@ bool runDnsStep(Result& r) {
     return false;
   }
   Serial.printf("Passo 3 (DNS): OK, %lu ms, %s -> %s\n", static_cast<unsigned long>(r.dnsMs),
-                CHECK_HOST, IPAddress(g_dnsAddr.load()).toString().c_str());
+                CHECK_HOST, IPAddress(addr).toString().c_str());
   return true;
 }
 
@@ -354,6 +333,41 @@ const char* stepName(Step step) {
     case Step::kHttps: return "HTTPS";
   }
   return "?";
+}
+
+bool resolveName(const char* host, uint32_t timeoutMs, bool clearCache, uint32_t* ipv4Out) {
+  const uint32_t generation = g_dnsGeneration.fetch_add(1) + 1;
+  g_dnsDone.store(false);
+  g_dnsFound.store(false);
+  g_dnsAddr.store(0);
+
+  const uint32_t start = millis();
+  ip_addr_t cached;
+  // Le funzioni di lwIP vanno chiamate tenendo il blocco del suo task
+  // (core locking, attivo nel core Arduino-ESP32).
+  LOCK_TCPIP_CORE();
+  if (clearCache) {
+    dns_clear_cache();
+  }
+  const err_t err = dns_gethostbyname_addrtype(host, &cached, onDnsFound,
+                                               reinterpret_cast<void*>(static_cast<uintptr_t>(generation)),
+                                               LWIP_DNS_ADDRTYPE_IPV4);
+  UNLOCK_TCPIP_CORE();
+
+  if (err == ERR_OK) {
+    // Nome già in cache, oppure indirizzo scritto in cifre.
+    g_dnsAddr.store(ip_2_ip4(&cached)->addr);
+    g_dnsFound.store(true);
+  } else if (err == ERR_INPROGRESS) {
+    while (!g_dnsDone.load() && millis() - start < timeoutMs) {
+      delay(5);
+    }
+  }
+  if (!g_dnsFound.load()) {
+    return false;
+  }
+  *ipv4Out = g_dnsAddr.load();
+  return true;
 }
 
 Result run(const char* ssid, const char* pass, StepCallback onStep) {

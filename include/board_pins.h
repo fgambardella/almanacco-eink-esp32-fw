@@ -7,7 +7,8 @@
 // collegamento sulla breadboard, cambi una riga sola in questo file. Dalla
 // v0.2 qui stanno anche le costanti del WiFi, del portale di configurazione
 // e della prova di connettività, dalla v0.3 quelle dell'ora e del ciclo di
-// aggiornamento: ogni durata e ogni timeout si cambia in un posto solo.
+// aggiornamento, dalla v0.3.1 quelle del client NTP e della deriva: ogni
+// durata e ogni timeout si cambia in un posto solo.
 
 #pragma once
 
@@ -165,7 +166,7 @@ constexpr uint16_t CHECK_HTTPS_PORT = 443;
 constexpr const char* CHECK_PATH = "/generate_204";
 constexpr int CHECK_EXPECTED_STATUS = 204;
 
-// --- Ora e NTP (§5.4 della specifica v0.3) ---------------------------------
+// --- Ora e NTP (§5.4 della specifica v0.3, §3 della v0.3.1) ---------------
 //
 // Fuso e server sono costanti, non impostazioni: il mercato è solo l'Italia.
 
@@ -176,15 +177,41 @@ constexpr int CHECK_EXPECTED_STATUS = 204;
 constexpr const char* TIME_ZONE_POSIX = "CET-1CEST,M3.5.0,M10.5.0/3";
 
 // Server NTP: il pool italiano come principale, Google come riserva. Il
-// client SNTP del core passa al secondo solo se il primo non si risolve o non
-// risponde (README, "Ora e NTP").
+// client NTP del progetto (ntp_client) interroga il secondo solo se il primo
+// non si risolve, non risponde o risponde in modo non valido (§3 della
+// specifica v0.3.1).
 constexpr const char* NTP_SERVER_PRIMARY = "it.pool.ntp.org";
 constexpr const char* NTP_SERVER_BACKUP = "time.google.com";
 
-// Attesa massima della risposta NTP a ogni veglia. Valore iniziale della
-// specifica: comprende il ritardo casuale di partenza del client SNTP (fino a
-// 5 s, fissato nella configurazione precompilata del core).
-constexpr uint32_t NTP_TIMEOUT_MS = 10UL * 1000UL;
+// Porta UDP dei server NTP (RFC 5905).
+constexpr uint16_t NTP_PORT = 123;
+
+// Attesa massima per ciascun server: vale sia per la risoluzione del nome
+// sia per la risposta NTP. Un server raggiungibile risponde in poche decine
+// di millisecondi; 2 s coprono anche una linea 4G lenta.
+constexpr uint32_t NTP_SERVER_TIMEOUT_MS = 2UL * 1000UL;
+
+// Tetto complessivo della sincronizzazione, server di riserva compreso
+// (era 10 s nella v0.3, quando comprendeva il ritardo casuale di partenza
+// del client SNTP del core, che non usiamo più).
+constexpr uint32_t NTP_SYNC_MAX_MS = 5UL * 1000UL;
+
+// --- Deriva del timer del deep sleep (§5.3 della specifica v0.3.1) --------
+
+// Peso della media mobile esponenziale che aggiorna la deriva stimata a ogni
+// misura: 0,3 segue in poche ore un cambio lento (temperatura) senza farsi
+// trascinare da una misura isolata.
+constexpr float DRIFT_EMA_WEIGHT = 0.3f;
+
+// Una misura oltre questo valore, in valore assoluto, è anomala: non
+// aggiorna la stima. Al collaudo della v0.3 la deriva è stata tra +0,84 % e
+// +1,97 %.
+constexpr float DRIFT_MAX_PLAUSIBLE_PCT = 5.0f;
+
+// Brevi sonni senza radio consecutivi al massimo per la stessa ora piena di
+// riferimento (§5.4): dopo si prosegue comunque, così una stima sbagliata
+// non può tenere la cornice in un ciclo di risvegli.
+constexpr uint8_t MAX_SHORT_SLEEPS = 2;
 
 // --- Ciclo di aggiornamento (§5.4) -----------------------------------------
 //
@@ -205,15 +232,22 @@ struct CycleTiming {
   // Sonno fisso, senza allineamento, quando l'ora non è mai stata
   // sincronizzata (non si sa che ore sono).
   uint32_t fallbackSleepS;
+  // Il risveglio si programma questo tempo DOPO il multiplo (§5.2 della
+  // v0.3.1): così una stima imperfetta della deriva fa svegliare un po' più
+  // tardi o un po' più presto, ma comunque dopo l'ora piena.
+  uint32_t marginS;
 };
 
-// Ciclo reale: ogni ora piena, tolleranza 5 minuti, sonno minimo 60 s.
-constexpr CycleTiming HOURLY_TIMING = {60UL * 60UL, 5UL * 60UL, 60UL, 60UL * 60UL};
+// Ciclo reale: ogni ora piena, tolleranza 5 minuti, sonno minimo 60 s,
+// margine 30 s. La deriva misurata varia di circa ±0,6 % intorno alla media,
+// cioè circa ±20 s su un'ora: 30 s la coprono anche con una stima imperfetta.
+constexpr CycleTiming HOURLY_TIMING = {60UL * 60UL, 5UL * 60UL, 60UL, 60UL * 60UL, 30UL};
 
 // Prova rapida al banco (ambiente lolin_d32_fast): ogni 2 minuti, allineato
-// ai minuti pari, tolleranza 10 s, sonno minimo 20 s. Il sonno minimo resta
-// ben sopra la durata di una veglia (radio + refresh, circa 10 s).
-constexpr CycleTiming FAST_TIMING = {2UL * 60UL, 10UL, 20UL, 2UL * 60UL};
+// ai minuti pari, tolleranza 10 s, sonno minimo 20 s, margine 2 s. Il sonno
+// minimo resta ben sopra la durata di una veglia (radio + refresh, circa
+// 10 s).
+constexpr CycleTiming FAST_TIMING = {2UL * 60UL, 10UL, 20UL, 2UL * 60UL, 2UL};
 
 // Le costanti in uso: le sceglie il flag ALMANACCO_FAST_CYCLE dell'ambiente.
 #ifdef ALMANACCO_FAST_CYCLE

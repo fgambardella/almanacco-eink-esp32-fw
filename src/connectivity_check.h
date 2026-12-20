@@ -58,6 +58,11 @@ struct Result {
   bool credentialsValid() const {
     return ok || failedStep == Step::kDns || failedStep == Step::kHttps;
   }
+
+  // Il DNS (passo 3) è riuscito, anche se poi è fallito l'HTTPS: solo in
+  // questo caso ha senso tentare l'NTP, che deve risolvere il nome del
+  // server con lo stesso DNS (§4 della specifica v0.3.1).
+  bool dnsOk() const { return ok || failedStep == Step::kHttps; }
 };
 
 // Chiamata all'inizio di ogni passo (dal task che esegue la prova).
@@ -72,5 +77,11 @@ Result run(const char* ssid, const char* pass, StepCallback onStep = nullptr);
 
 // Testo breve del passo, in ASCII (per seriale e display).
 const char* stepName(Step step);
+
+// Risolve il nome host in un indirizzo IPv4 (in ordine di rete, come
+// ip4_addr_t) con il client DNS di lwIP, aspettando al massimo timeoutMs.
+// Con clearCache la cache DNS viene svuotata prima, per misurare una vera
+// richiesta al server. Usata dal passo 3 e dal client NTP.
+bool resolveName(const char* host, uint32_t timeoutMs, bool clearCache, uint32_t* ipv4Out);
 
 }  // namespace connectivity_check

@@ -4,6 +4,25 @@ Il firmware di Almanacco è scritto **senza consultare il codice di altri proget
 
 Questo file si aggiorna a ogni versione.
 
+## v0.3.1 "NTP nostro e risveglio dopo l'ora" (20 dicembre 2026)
+
+**Implementazione**: Claude Code (modello Claude Opus 5.5, Anthropic), in una sessione nuova, sotto la supervisione di Flavio Gambardella, a partire dalla specifica [docs/specs/almanacco-spec-fw-v0.3.1-ntp-puntualita.md](docs/specs/almanacco-spec-fw-v0.3.1-ntp-puntualita.md). Nessun progetto di calendario e-ink (in particolare `kristiantm/eink-family-calendar-esp32` e il suo tutorial) è stato cercato, aperto o consultato. Nessuna libreria esterna. Il client NTP è scritto dalle RFC 4330 e 5905: **nessuna implementazione NTP esistente** (librerie NTP per Arduino, client SNTP di lwIP o di ESP-IDF) è stata aperta o presa a riferimento. In questa sessione non sono state aperte pagine web: le RFC vengono dalla conoscenza generale del modello, le API dalle intestazioni e dalla configurazione installate da PlatformIO in `~/.platformio/packages`.
+
+### Fonti consultate
+
+| Fonte | Cosa è stato usato | Link | Licenza |
+| --- | --- | --- | --- |
+| Specifica Almanacco v0.3.1 | Comportamento, costanti, casi delle verifiche automatiche, criteri | `docs/specs/almanacco-spec-fw-v0.3.1-ntp-puntualita.md` | del progetto |
+| RFC 4330, "Simple Network Time Protocol (SNTP) Version 4" | Richiesta client (primo byte 0x23, timestamp di trasmissione), controlli sulla risposta (modalità, versione, indicatore di salto, strato, origine, trasmissione diversa da zero), regola delle ere per il 2036 (§3) | https://www.rfc-editor.org/rfc/rfc4330 | n/d (testo RFC, IETF Trust) |
+| RFC 5905, "Network Time Protocol Version 4" | Formato del pacchetto di 48 byte e posizione dei campi (§7.3), formato dei timestamp e differenza 1900-1970 (§6), kiss-o'-death con strato 0 e codice nel Reference ID (§7.4), porta 123 | https://www.rfc-editor.org/rfc/rfc5905 | n/d (testo RFC, IETF Trust) |
+| ESP-IDF 5.5.5, intestazione `lwip/sockets.h` (wrapper di ESP-IDF e lwIP) installata da PlatformIO | `lwip_socket()`, `lwip_sendto()`, `lwip_recvfrom()`, `lwip_setsockopt()` con `SO_RCVTIMEO` (timeout come `struct timeval`, `LWIP_SO_SNDRCVTIMEO_NONSTANDARD` a 0 in `lwipopts.h`), `lwip_close()`, `sockaddr_in` | https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-guides/lwip.html | Apache-2.0 (lwIP: BSD-3-Clause) |
+| ESP-IDF 5.5.5, `sdkconfig` del core installato | Conferma del ritardo casuale del client SNTP del core (`CONFIG_LWIP_SNTP_STARTUP_DELAY`, `CONFIG_LWIP_SNTP_MAXIMUM_STARTUP_DELAY=5000`) e del core locking di lwIP | come sopra | Apache-2.0 |
+| Core Arduino-ESP32 3.3.12, `NetworkUdp.cpp` | Solo le righe di `#include` e di creazione del socket, per confermare che `WiFiUDP` usa i socket di lwIP; il client usa i socket direttamente | https://github.com/espressif/arduino-esp32 (copia installata da PlatformIO) | LGPL-2.1 |
+| ESP-IDF 5.5, `esp_timer.h`, `sys/time.h` (newlib) | `esp_timer_get_time()` per l'andata e ritorno e per il tempo dal risveglio; `settimeofday()` | https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/esp_timer.html | Apache-2.0 |
+| Registri del collaudo v0.3 (`logs/`, non nel repository) | Osservazione che l'ora interna al risveglio segna sempre l'istante programmato (+2,1 s di avvio): timer e ora interna contano con lo stesso oscillatore | n/d | n/d |
+| Comando `date` di macOS | Istanti UTC dei casi nuovi delle verifiche automatiche, calcolati il 20/12/2026 (`date -u -j -f ...`) | n/d | n/d |
+| Compilatore `clang++` di macOS | Prova delle verifiche automatiche sul computer, con intestazioni finte scritte per l'occasione in `.pio/hosttest/` (non nel repository) | n/d | n/d |
+
 ## v0.3.0 "Ora e risveglio orario" (13 dicembre 2026)
 
 **Implementazione**: Claude Code (modello Claude Opus 5.5, Anthropic), in una sessione nuova, sotto la supervisione di Flavio Gambardella, a partire dalla specifica [docs/specs/almanacco-spec-fw-v0.3-ora-risveglio.md](docs/specs/almanacco-spec-fw-v0.3-ora-risveglio.md). Nessun progetto di calendario e-ink (in particolare `kristiantm/eink-family-calendar-esp32` e il suo tutorial) è stato cercato, aperto o consultato. Nessuna libreria esterna per ora, NTP o sonno. L'unica pagina web aperta è quella della LOLIN D32 con il suo schema elettrico, su autorizzazione di Flavio, per la verifica del quarzo (§2 della specifica). Per il resto le fonti sono le intestazioni, i sorgenti e la configurazione installati da PlatformIO in `~/.platformio/packages`, più la conoscenza generale del modello sulla documentazione ufficiale di ESP-IDF, Arduino-ESP32 e POSIX/newlib. Le API sono state verificate sulle intestazioni installate e con una compilazione riuscita dei tre ambienti.
