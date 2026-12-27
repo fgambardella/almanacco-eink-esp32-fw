@@ -14,12 +14,13 @@
 #include <vector>
 
 #include "board_pins.h"
+#include "calendar_code.h"
 #include "portal_page.h"
 #include "screens.h"
 
 // Con il livello di log "verbose" la libreria WebServer stampa in seriale il
-// corpo delle richieste, e quindi anche la password della rete di casa
-// inviata dalla pagina. La specifica vieta di stamparla (§5.1, §8).
+// corpo delle richieste, e quindi anche la password della rete di casa e il
+// codice del calendario inviati dalla pagina. La specifica vieta di stamparla (§5.1, §8).
 #if defined(CORE_DEBUG_LEVEL) && CORE_DEBUG_LEVEL >= 5
 #error "CORE_DEBUG_LEVEL 5 farebbe stampare in seriale la password WiFi: usa un livello piu' basso"
 #endif
@@ -69,7 +70,7 @@ void onApEvent(arduino_event_id_t event, arduino_event_info_t /*info*/) {
 
 // --- Prova di connettività in un task separato -------------------------------
 //
-// La prova dura fino a 35 s ed è bloccante (TLS compreso). Se girasse nel
+// La prova dura fino a 45 s ed è bloccante (TLS compreso). Se girasse nel
 // task principale la pagina non riceverebbe risposte e non potrebbe
 // mostrare "Collegamento in corso…": per questo gira in un task a parte,
 // mentre il task principale continua a servire la pagina.
@@ -82,13 +83,30 @@ std::atomic<uint8_t> g_checkStep{0};
 // dal task della prova: mai modificati mentre la prova è in corso.
 String g_checkSsid;
 String g_checkPass;
+// Collegamento al calendario da usare nella prova, vuoto se non c'è, e che
+// cosa ha chiesto la pagina.
+enum class CalendarAction : uint8_t { kKeep, kNew, kRemove };
+CalendarAction g_calAction = CalendarAction::kKeep;
+String g_checkCalUrl;
+String g_checkCalKey;
 // Scritto dal task della prova prima di passare a kDone; letto dal task
 // principale solo dopo aver visto kDone.
-Result g_checkResult;
+setup_check::Outcome g_checkResult;
 // Gestione dell'esito, solo nel task principale.
 bool g_doneHandled = false;
-bool g_checkSaved = false;
-uint32_t g_savedAtMs = 0;
+bool g_wifiSaved = false;
+// Esito del collegamento al calendario, per la pagina.
+enum class CalendarOutcome : uint8_t {
+  kUnchanged,   // nessuna richiesta di cambiarlo, o WiFi non riuscito
+  kSaved,       // codice nuovo salvato
+  kRejected,    // codice nuovo sbagliato: resta quello precedente
+  kSaveFailed,  // codice giusto ma flash non scritta
+  kRemoved,
+};
+CalendarOutcome g_calOutcome = CalendarOutcome::kUnchanged;
+// Configurazione completata: l'hotspot si spegne dopo PORTAL_RESULT_SHOW_MS.
+bool g_closing = false;
+uint32_t g_closingAtMs = 0;
 
 void onCheckStep(Step step) {
   g_checkStep.store(static_cast<uint8_t>(step));
@@ -100,40 +118,98 @@ void checkTask(void* /*arg*/) {
   while (WiFi.scanComplete() == WIFI_SCAN_RUNNING) {
     delay(50);
   }
-  g_checkResult = connectivity_check::run(g_checkSsid.c_str(), g_checkPass.c_str(), onCheckStep);
+  const event_source::Link link = {g_checkCalUrl.c_str(), g_checkCalKey.c_str()};
+  g_checkResult = setup_check::run(g_checkSsid.c_str(), g_checkPass.c_str(),
+                                   g_checkCalUrl.length() > 0 ? &link : nullptr, onCheckStep);
   g_checkState.store(CheckState::kDone);
   vTaskDelete(nullptr);
 }
 
+void forgetCheckSecrets() {
+  g_checkPass = "";
+  g_checkCalUrl = "";
+  g_checkCalKey = "";
+}
+
+// Gli altri dati della prova (calendario) sono già stati scritti da
+// handleConnect().
 bool startCheck(const String& ssid, const String& pass) {
   g_checkSsid = ssid;
   g_checkPass = pass;
   g_checkStep.store(0);
   g_doneHandled = false;
-  g_checkSaved = false;
+  g_wifiSaved = false;
+  g_calOutcome = CalendarOutcome::kUnchanged;
   g_checkState.store(CheckState::kRunning);
   if (xTaskCreatePinnedToCore(checkTask, "conn_check", kCheckTaskStack, nullptr, 1, nullptr,
                               ARDUINO_RUNNING_CORE) != pdPASS) {
     Serial.println("ERRORE: impossibile avviare il task della prova di connettivita'");
     g_checkState.store(CheckState::kIdle);
-    g_checkPass = "";
+    forgetCheckSecrets();
     return false;
   }
   return true;
 }
 
+// true se Google ha rifiutato il codice usato nella prova, nuovo o già
+// salvato: va corretto, riprovare più tardi non servirebbe.
+bool calendarRejected() {
+  const event_source::Result& events = g_checkResult.events;
+  return g_checkResult.eventsTried && !events.ok &&
+         !event_source::isTemporary(events.error, events.httpStatus);
+}
+
+// Salva o rimuove il collegamento al calendario secondo l'esito della prova
+// (tabella del §5.2 della v0.4). Da chiamare solo con il WiFi riuscito.
+CalendarOutcome applyCalendar() {
+  if (g_calAction == CalendarAction::kRemove) {
+    if (!settings::clearCalendar()) {
+      Serial.println("ERRORE: collegamento al calendario non rimosso dalla flash");
+      return CalendarOutcome::kSaveFailed;
+    }
+    g_settings->calUrl = "";
+    g_settings->calKey = "";
+    Serial.println("Collegamento al calendario rimosso");
+    return CalendarOutcome::kRemoved;
+  }
+  if (g_calAction != CalendarAction::kNew) {
+    return CalendarOutcome::kUnchanged;
+  }
+  // Senza DNS la richiesta non si è fatta: il codice può essere giusto.
+  if (calendarRejected()) {
+    Serial.println("Codice del calendario non salvato: rifiutato da Google");
+    return CalendarOutcome::kRejected;
+  }
+  if (!settings::saveCalendar(g_checkCalUrl, g_checkCalKey)) {
+    Serial.println("ERRORE: impossibile salvare il codice del calendario nella flash");
+    return CalendarOutcome::kSaveFailed;
+  }
+  g_settings->calUrl = g_checkCalUrl;
+  g_settings->calKey = g_checkCalKey;
+  Serial.println("Collegamento al calendario salvato");
+  return CalendarOutcome::kSaved;
+}
+
 // Chiamata dal ciclo principale quando la prova è finita: salva le
-// credenziali solo se nome e password sono giusti (passi 1-2, §5.4.4).
+// credenziali solo se nome e password sono giusti (passi 1-2, §5.4.4), poi
+// il collegamento al calendario.
 void handleCheckDone() {
   g_doneHandled = true;
   touchActivity();
-  if (g_checkResult.credentialsValid()) {
+  if (g_checkResult.net.credentialsValid()) {
     if (settings::saveWifi(g_checkSsid, g_checkPass)) {
       g_settings->wifiSsid = g_checkSsid;
       g_settings->wifiPass = g_checkPass;
-      g_checkSaved = true;
-      g_savedAtMs = millis();
+      g_wifiSaved = true;
       Serial.printf("Rete salvata: %s\n", g_checkSsid.c_str());
+      g_calOutcome = applyCalendar();
+      // Con un codice sbagliato, nuovo o già salvato, l'hotspot resta aperto,
+      // così si corregge subito senza RESET (scelta di Flavio, 27/12/2026).
+      g_closing = !calendarRejected() && g_calOutcome != CalendarOutcome::kSaveFailed;
+      if (calendarRejected() && g_calOutcome == CalendarOutcome::kUnchanged) {
+        Serial.println("Codice del calendario salvato rifiutato da Google: hotspot aperto per correggerlo");
+      }
+      g_closingAtMs = millis();
     } else {
       Serial.println("ERRORE: impossibile salvare la rete nella flash");
       WiFi.disconnect();
@@ -141,8 +217,8 @@ void handleCheckDone() {
   } else {
     Serial.println("Credenziali non salvate: associazione o indirizzo IP non riusciti");
   }
-  // La password non serve più: non la teniamo in memoria più del necessario.
-  g_checkPass = "";
+  // I segreti non servono più: non li teniamo in memoria più del necessario.
+  forgetCheckSecrets();
 }
 
 // --- Scansione delle reti ----------------------------------------------------
@@ -235,7 +311,8 @@ void appendJsonField(String& out, const char* name, long value) {
   out += value;
 }
 
-// Codici di errore per la pagina, che li traduce in frasi italiane.
+// Codici di errore della rete per la pagina, che li traduce in frasi
+// italiane.
 const char* errorCode(const Result& r, bool saved) {
   if (r.credentialsValid() && !saved) {
     return "save_failed";
@@ -254,6 +331,35 @@ const char* errorCode(const Result& r, bool saved) {
   return "none";
 }
 
+// Esito della richiesta degli eventi, per la pagina.
+const char* eventErrorCode(const event_source::Result& r) {
+  using EventError = event_source::Error;
+  switch (r.error) {
+    case EventError::kNone: return "none";
+    case EventError::kConnection: return "connection";
+    case EventError::kTimeout: return "timeout";
+    case EventError::kAccessDenied: return "access";
+    case EventError::kWrongKey: return "key";
+    case EventError::kHttpStatus: return "http";
+    case EventError::kInvalidResponse:
+    case EventError::kWrongDate: return "invalid";
+    case EventError::kScriptInternal: return "internal";
+    case EventError::kScriptOther: return "script";
+  }
+  return "none";
+}
+
+const char* calendarOutcomeCode(CalendarOutcome outcome) {
+  switch (outcome) {
+    case CalendarOutcome::kUnchanged: return "unchanged";
+    case CalendarOutcome::kSaved: return "saved";
+    case CalendarOutcome::kRejected: return "rejected";
+    case CalendarOutcome::kSaveFailed: return "save_failed";
+    case CalendarOutcome::kRemoved: return "removed";
+  }
+  return "unchanged";
+}
+
 uint32_t elapsedSince(uint32_t startMs) {
   return millis() - startMs;
 }
@@ -263,16 +369,21 @@ uint32_t remainingMs(uint32_t elapsed, uint32_t limit) {
 }
 
 // Stato per la pagina. Contiene il nome della rete salvata ma MAI la sua
-// password (§5.2).
+// password (§5.2), e dice se il calendario è collegato ma MAI codice, URL o
+// chiave, nemmeno mascherati (§5.1 della v0.4).
 String stateJson() {
   String out;
-  out.reserve(640);
+  out.reserve(896);
   out += "{\"saved\":";
   if (g_settings->hasWifi()) {
     appendJsonString(out, g_settings->wifiSsid);
   } else {
     out += "null";
   }
+  out += ",\"linked\":";
+  out += g_settings->hasCalendar() ? "true" : "false";
+  out += ",\"guide\":";
+  appendJsonString(out, CALENDAR_GUIDE_URL);
   appendJsonField(out, "idle_s", AP_IDLE_TIMEOUT_MS / 1000);
   appendJsonField(out, "left_s", remainingMs(elapsedSince(g_apStartMs), AP_MAX_ON_MS) / 1000);
   appendJsonField(out, "heartbeat_s", PORTAL_HEARTBEAT_MS / 1000);
@@ -293,14 +404,29 @@ String stateJson() {
     out += "\"running\"";
     appendJsonField(out, "step", std::max<uint8_t>(g_checkStep.load(), 1));
   } else {
-    const Result& r = g_checkResult;
+    const Result& r = g_checkResult.net;
     out += "\"done\",\"ssid\":";
     appendJsonString(out, g_checkSsid);
     out += ",\"saved\":";
-    out += g_checkSaved ? "true" : "false";
+    out += g_wifiSaved ? "true" : "false";
+    out += ",\"closing\":";
+    out += g_closing ? "true" : "false";
     out += ",\"error\":\"";
-    out += errorCode(r, g_checkSaved);
+    out += errorCode(r, g_wifiSaved);
+    out += "\",\"calendar\":{\"linked\":";
+    out += g_checkResult.linked ? "true" : "false";
+    out += ",\"tried\":";
+    out += g_checkResult.eventsTried ? "true" : "false";
+    out += ",\"outcome\":\"";
+    out += calendarOutcomeCode(g_calOutcome);
+    out += "\",\"error\":\"";
+    out += eventErrorCode(g_checkResult.events);
     out += '"';
+    appendJsonField(out, "http_status", g_checkResult.events.httpStatus);
+    appendJsonField(out, "total", g_checkResult.eventsTotal);
+    appendJsonField(out, "ignored", g_checkResult.ignored);
+    appendJsonField(out, "ms", g_checkResult.events.totalMs);
+    out += '}';
     appendJsonField(out, "wifi_reason", r.wifiReason);
     appendJsonField(out, "tls_error", r.tlsError);
     appendJsonField(out, "http_status", r.httpStatus);
@@ -309,9 +435,9 @@ String stateJson() {
     appendJsonField(out, "dns_ms", r.dnsMs);
     appendJsonField(out, "https_ms", r.httpsMs);
     appendJsonField(out, "total_ms", r.totalMs);
-    if (g_checkSaved) {
+    if (g_closing) {
       appendJsonField(out, "close_s",
-                      (remainingMs(elapsedSince(g_savedAtMs), PORTAL_RESULT_SHOW_MS) + 999) / 1000);
+                      (remainingMs(elapsedSince(g_closingAtMs), PORTAL_RESULT_SHOW_MS) + 999) / 1000);
     }
   }
   out += "}}";
@@ -397,7 +523,7 @@ void handleScan() {
 void handleConnect() {
   touchActivity();
   const CheckState state = g_checkState.load();
-  if (state == CheckState::kRunning || g_checkSaved) {
+  if (state == CheckState::kRunning || g_closing) {
     sendJsonError(409, "busy");
     return;
   }
@@ -431,6 +557,39 @@ void handleConnect() {
       return;
     }
   }
+
+  // Calendario (§5.1 della v0.4). Il codice si controlla qui, prima di
+  // provare la rete; campo vuoto = il collegamento salvato resta com'è.
+  String code = server.arg("cal_code");
+  code.trim();
+  const bool removeCalendar = server.arg("cal_remove") == "1";
+  CalendarAction action = CalendarAction::kKeep;
+  String calUrl;
+  String calKey;
+  if (code.length() > 0) {
+    if (removeCalendar) {
+      sendJsonError(400, "code_and_remove");
+      return;
+    }
+    const calendar_code::Parsed parsed = calendar_code::parse(code.c_str());
+    switch (parsed.error) {
+      case calendar_code::Error::kNone: break;
+      case calendar_code::Error::kMissingKey: sendJsonError(400, "code_no_key"); return;
+      case calendar_code::Error::kTestUrl: sendJsonError(400, "code_dev"); return;
+      case calendar_code::Error::kInvalid: sendJsonError(400, "code_invalid"); return;
+    }
+    action = CalendarAction::kNew;
+    calUrl = parsed.url;
+    calKey = parsed.key;
+  } else if (removeCalendar) {
+    action = CalendarAction::kRemove;
+  } else if (g_settings->hasCalendar()) {
+    calUrl = g_settings->calUrl;
+    calKey = g_settings->calKey;
+  }
+  g_calAction = action;
+  g_checkCalUrl = calUrl;
+  g_checkCalKey = calKey;
 
   // Se una scansione è in corso il task della prova aspetta che finisca:
   // l'elenco va comunque raccolto prima di iniziare il collegamento.
@@ -585,15 +744,15 @@ Outcome run(settings::Settings& s) {
     const uint32_t onFor = now - g_apStartMs;
     const uint32_t idleFor = now - lastActivity;
 
-    if (g_checkSaved) {
+    if (g_closing) {
       // Esito riuscito: la pagina lo mostra per PORTAL_RESULT_SHOW_MS, poi
       // l'hotspot si spegne anche oltre il tetto massimo.
-      if (now - g_savedAtMs >= PORTAL_RESULT_SHOW_MS) {
+      if (now - g_closingAtMs >= PORTAL_RESULT_SHOW_MS) {
         reason = "configurazione completata";
         outcome.configured = true;
       }
     } else if (state != CheckState::kRunning) {
-      // Durante una prova si aspetta la sua fine (al massimo ~35 s), anche
+      // Durante una prova si aspetta la sua fine (al massimo ~45 s), anche
       // oltre i limiti: interromperla lascerebbe la radio a metà.
       if (onFor >= AP_MAX_ON_MS) {
         reason = "tetto massimo raggiunto";

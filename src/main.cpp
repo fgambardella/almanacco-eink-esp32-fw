@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Flavio Gambardella
 
-// Almanacco firmware v0.3.1 "NTP nostro e risveglio dopo l'ora".
+// Almanacco firmware v0.4.0 "Eventi del giorno".
 //
 // Dopo un'accensione o un RESET la cornice apre il portale di
 // configurazione della v0.2. Alla chiusura, se c'è una rete salvata,
 // sincronizza l'ora con NTP ed entra nel ciclo di aggiornamento: deep sleep,
 // risveglio dal timer poco dopo ogni ora piena (30 s; ogni 2 minuti, 2 s
-// dopo il minuto pari, nell'ambiente di prova rapida lolin_d32_fast), prova
-// di connettività, sincronizzazione dell'ora, schermata di prova, di nuovo
-// deep sleep. Ai risvegli dal timer il portale non si apre. Il sonno è
+// dopo il minuto pari, nell'ambiente di prova rapida lolin_d32_fast),
+// collegamento alla rete, sincronizzazione dell'ora, eventi del giorno dal
+// calendario (se collegato), schermata di prova, di nuovo deep sleep. Ai risvegli dal timer il portale non si apre. Il sonno è
 // corretto con la deriva stimata del timer; se dopo l'NTP risulta che la
 // cornice è ancora prima dell'ora piena, torna a dormire senza aggiornare.
 // A ogni risveglio la seriale riporta i tempi della connessione, il ritardo
@@ -31,8 +31,11 @@
 
 #include "connectivity_check.h"
 #include "cycle_state.h"
+#include "event_source.h"
+#include "event_view.h"
 #include "self_check.h"
 #include "settings.h"
+#include "setup_check.h"
 #include "time_sync.h"
 #include "wifi_portal.h"
 #endif
@@ -42,9 +45,16 @@
 #include "scheduler.h"
 #include "screens.h"
 
+#ifndef ALMANACCO_CLEAR_SCREEN
+// Stack del task che esegue setup(): gli 8 KB predefiniti del core sono
+// pochi con due connessioni TLS e la lettura del JSON nella stessa veglia.
+// 12 KB come il task della prova nel portale.
+SET_LOOP_TASK_STACK_SIZE(12 * 1024);
+#endif
+
 namespace {
 
-constexpr const char* kFirmwareBanner = "Almanacco firmware v0.3.1 ora-risveglio";
+constexpr const char* kFirmwareBanner = "Almanacco firmware v0.4.0 eventi";
 
 const char* resetReasonText(esp_reset_reason_t reason) {
   switch (reason) {
@@ -275,6 +285,41 @@ void recordSync(cycle_state::State& st) {
 // Esito del tentativo NTP di una veglia, per la riga riassuntiva.
 enum class NtpStatus : uint8_t { kNotTried, kNotTriedDns, kOk, kError };
 
+// Esito della richiesta degli eventi di una veglia.
+enum class EventsStatus : uint8_t { kNotLinked, kNotTried, kTried };
+
+// Parte degli eventi della riga riassuntiva (§5.6 della v0.4).
+void formatEvents(char* out, size_t size, EventsStatus status, const event_source::Result& events,
+                  uint16_t total) {
+  switch (status) {
+    case EventsStatus::kNotLinked: snprintf(out, size, "calendario non collegato"); return;
+    case EventsStatus::kNotTried: snprintf(out, size, "eventi non richiesti"); return;
+    case EventsStatus::kTried: break;
+  }
+  if (events.ok) {
+    snprintf(out, size, "eventi OK (%u) %lu ms", static_cast<unsigned>(total),
+             static_cast<unsigned long>(events.totalMs));
+  } else {
+    char error[32];
+    event_source::formatError(error, sizeof(error), events.error, events.httpStatus);
+    snprintf(out, size, "eventi ERRORE (%s)", error);
+  }
+}
+
+// Annota un aggiornamento riuscito (§5.3 della v0.4). receivedAtUs è
+// l'istante di esp_timer in cui sono arrivati i dati: l'ora si ricava
+// adesso, tornando indietro del tempo trascorso, perché nel portale la
+// sincronizzazione arriva dopo gli eventi.
+void recordUpdate(cycle_state::State& st, int64_t receivedAtUs) {
+  st.hasUpdate = true;
+  st.lastUpdateS =
+      st.everSynced ? (cycle_state::realNowUs() - (esp_timer_get_time() - receivedAtUs)) / kUs : 0;
+}
+
+void printCalendarStatus(const settings::Settings& s) {
+  Serial.printf("Calendario: %s\n", s.hasCalendar() ? "collegato" : "non collegato");
+}
+
 // Deriva stimata per la riga riassuntiva: "+1,27 %" o "non ancora misurata".
 void formatEstimate(char* out, size_t size, const cycle_state::State& st) {
   if (st.driftEstimateValid) {
@@ -289,10 +334,11 @@ void formatEstimate(char* out, size_t size, const cycle_state::State& st) {
 // Riga riassuntiva del risveglio (§5.6 della v0.3, §5.5 della v0.3.1),
 // solo ASCII.
 void printWakeSummary(const cycle_state::State& st, cycle_state::Outcome outcome,
-                      const time_sync::SyncResult& sync, NtpStatus ntp, bool delayMeasured,
-                      int64_t delayUs, int64_t wakeAtUs) {
+                      const time_sync::SyncResult& sync, NtpStatus ntp, const char* eventsText,
+                      bool delayMeasured, int64_t delayUs, int64_t wakeAtUs) {
   char resultText[48] = "";
-  if (outcome != cycle_state::Outcome::kOk) {
+  // Un errore degli eventi è già nella loro parte della riga.
+  if (outcome != cycle_state::Outcome::kOk && outcome != cycle_state::Outcome::kEvents) {
     snprintf(resultText, sizeof(resultText), "esito errore (%s), ",
              cycle_state::outcomeText(outcome));
   }
@@ -329,10 +375,10 @@ void printWakeSummary(const cycle_state::State& st, cycle_state::Outcome outcome
   time_sync::formatDecimal(sleepText, sizeof(sleepText),
                            scheduler::programmedSleepUs(realSleepUs, driftEstimatePct(st)) / 1e6, 1);
 
-  Serial.printf("Risveglio %lu (falliti %lu, anticipati %lu): %s%s, radio accesa %s s, "
+  Serial.printf("Risveglio %lu (falliti %lu, anticipati %lu): %s%s, %s, radio accesa %s s, "
                 "ritardo sull'ora %s, deriva stimata %s; prossimo alle %s (sonno %s s programmati)\n",
                 static_cast<unsigned long>(st.wakeCount), static_cast<unsigned long>(st.failedCount),
-                static_cast<unsigned long>(st.earlyCount), resultText, ntpText, radioText, delayText,
+                static_cast<unsigned long>(st.earlyCount), resultText, ntpText, eventsText, radioText, delayText,
                 driftText, wakeText, sleepText);
 }
 
@@ -351,6 +397,7 @@ void printWakeSummary(const cycle_state::State& st, cycle_state::Outcome outcome
   } else {
     Serial.println("Nessuna rete salvata");
   }
+  printCalendarStatus(s);
 
   // Radio accesa e password dell'hotspot (generata al primo avvio).
   wifi_portal::startRadio(s);
@@ -359,20 +406,25 @@ void printWakeSummary(const cycle_state::State& st, cycle_state::Outcome outcome
   const wifi_portal::Outcome outcome = wifi_portal::run(s);
 
   String ssid;
-  connectivity_check::Result check;
+  setup_check::Outcome setup;
   if (outcome.configured) {
     ssid = outcome.ssid;
-    check = outcome.check;
+    setup = outcome.check;
   } else if (s.hasWifi()) {
-    // Spegnimento per inattività o tetto con una rete salvata: si prova quella.
+    // Spegnimento per inattività o tetto con una rete salvata: si prova
+    // quella, con il collegamento al calendario salvato.
     ssid = s.wifiSsid;
-    check = connectivity_check::run(s.wifiSsid.c_str(), s.wifiPass.c_str());
+    const event_source::Link link = {s.calUrl.c_str(), s.calKey.c_str()};
+    setup = setup_check::run(s.wifiSsid.c_str(), s.wifiPass.c_str(),
+                             s.hasCalendar() ? &link : nullptr);
   } else {
     // Nessuna rete salvata: schermata 3 e nessun risveglio, come nella v0.2.
     radioOff();
     screens::showNotConfigured();
     scheduler::sleepForever();
   }
+
+  const connectivity_check::Result& check = setup.net;
 
   // Da qui la cornice entra nel ciclo, anche se la prova è fallita: si
   // riprova al prossimo risveglio. Lo stato del ciclo riparte da zero,
@@ -392,6 +444,9 @@ void printWakeSummary(const cycle_state::State& st, cycle_state::Outcome outcome
     Serial.println("NTP non tentato (DNS fallito)");
   }
   radioOff();
+  if (setup.linked ? setup.events.ok : sync.ok) {
+    recordUpdate(st, setup.linked ? setup.events.receivedAtUs : esp_timer_get_time());
+  }
 
   String timeLine;
   if (sync.ok) {
@@ -408,7 +463,7 @@ void printWakeSummary(const cycle_state::State& st, cycle_state::Outcome outcome
   const int64_t wakeAtUs = planNextWakeUs(st);
   const String nextLine = nextUpdateLine(st, wakeAtUs);
   Serial.printf("Ingresso nel ciclo: %s\n", nextLine.c_str());
-  screens::showResult(ssid, check, timeLine, nextLine);
+  screens::showResult(ssid, setup, timeLine, nextLine);
   scheduler::sleepUntil(wakeAtUs);
 }
 
@@ -457,14 +512,17 @@ void estimateRealTime(cycle_state::State& st) {
 
 // Controllo dopo la sincronizzazione (§5.4 della v0.3.1): se con l'ora vera
 // la cornice sta lavorando prima dell'ora piena di riferimento, niente
-// aggiornamento (niente display; dalla v0.4 niente richiesta dei dati):
+// aggiornamento (niente richiesta degli eventi, niente display):
 // breve sonno fino all'ora piena più il margine, con la deriva stimata
 // appena aggiornata, e al risveglio ciclo completo. Al massimo
 // MAX_SHORT_SLEEPS volte di seguito per la stessa ora piena, poi si
 // prosegue comunque. Restituisce true se ha programmato il breve sonno: in
 // quel caso il chiamante chiude la veglia e dorme fino a *wakeAtUs.
-bool correctIfEarly(cycle_state::State& st, int64_t* wakeAtUs) {
-  const int64_t nowUs = time_sync::nowUs();
+//
+// nowUs è l'ora vera letta subito dopo la sincronizzazione: la stessa con
+// cui si è deciso se chiedere gli eventi, così le due decisioni non possono
+// contraddirsi.
+bool correctIfEarly(cycle_state::State& st, int64_t nowUs, int64_t* wakeAtUs) {
   const scheduler::AfterSyncCheck c = scheduler::checkAfterSync(
       nowUs, st.referenceS, st.shortSleeps, driftEstimatePct(st), CYCLE_TIMING);
   if (!c.early) {
@@ -512,15 +570,18 @@ bool correctIfEarly(cycle_state::State& st, int64_t* wakeAtUs) {
     scheduler::sleepForever();
   }
 
-  // 3. Prova di connettività completa (passo HTTPS compreso, §5.3).
+  printCalendarStatus(s);
+  const bool linked = s.hasCalendar();
+
+  // 3. Associazione, IP e DNS. generate_204 non si usa più nel ciclo.
   const uint32_t radioStart = millis();
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
-  const connectivity_check::Result check =
-      connectivity_check::run(s.wifiSsid.c_str(), s.wifiPass.c_str());
+  const connectivity_check::Result check = connectivity_check::run(
+      s.wifiSsid.c_str(), s.wifiPass.c_str(), connectivity_check::Step::kDns);
 
-  // 4. NTP solo se il DNS è riuscito, anche se poi l'HTTPS è fallito (§4
-  //    della v0.3.1): senza DNS non si risolve il nome del server NTP.
+  // 4. NTP solo se il DNS è riuscito (§4 della v0.3.1): senza DNS non si
+  //    risolve il nome del server NTP.
   time_sync::SyncResult sync;
   NtpStatus ntp = NtpStatus::kNotTried;
   if (check.dnsOk()) {
@@ -531,11 +592,41 @@ bool correctIfEarly(cycle_state::State& st, int64_t* wakeAtUs) {
     ntp = NtpStatus::kNotTriedDns;
   }
 
-  // 5. WiFi spento prima di tutto il resto (§3).
+  // 5. Prima dell'ora piena di riferimento seguirà un breve sonno: niente
+  //    eventi, radio spenta subito. La correzione vera è al passo 9, dopo
+  //    l'aggiornamento della deriva, che qui non serve per decidere.
+  const int64_t syncedNowUs = time_sync::nowUs();
+  const bool willSleepAgain =
+      sync.ok && scheduler::checkAfterSync(syncedNowUs, st.referenceS, st.shortSleeps,
+                                           driftEstimatePct(st), CYCLE_TIMING)
+                     .shortSleep;
+
+  // 6. Eventi, anche se l'NTP è fallito. La data è quella dell'ora piena di
+  //    riferimento (§5.3 della v0.4); senza riferimento la sceglie lo script.
+  const int64_t referenceS = st.referenceS;
+  const int16_t refMin = event_source::referenceMinute(referenceS);
+  event_source::EventList& list = event_source::sharedList();
+  event_source::Result events;
+  EventsStatus eventsStatus = linked ? EventsStatus::kNotTried : EventsStatus::kNotLinked;
+  if (linked && check.dnsOk() && !willSleepAgain) {
+    char date[event_source::kDateSize];
+    const bool hasDate = event_source::requestDate(referenceS, date);
+    const event_source::Link link = {s.calUrl.c_str(), s.calKey.c_str()};
+    events = event_source::fetch(link, hasDate ? date : nullptr, list);
+    eventsStatus = EventsStatus::kTried;
+  }
+
+  // 7. WiFi spento prima di tutto il resto (§3 della v0.3), stampa
+  //    dell'elenco compresa.
   radioOff();
   st.lastRadioMs = millis() - radioStart;
+  if (eventsStatus == EventsStatus::kTried) {
+    event_view::print(events, list, refMin);
+  }
+  char eventsText[64];
+  formatEvents(eventsText, sizeof(eventsText), eventsStatus, events, events.ok ? list.total : 0);
 
-  // 6. Ritardo sull'ora, deriva e deriva stimata, solo con l'ora appena
+  // 8. Ritardo sull'ora, deriva e deriva stimata, solo con l'ora appena
   //    ricevuta. Si misurano solo se l'ora era già stata sincronizzata:
   //    altrimenti l'ora interna partiva dal 1970 e lo scarto non direbbe
   //    nulla sul timer.
@@ -554,49 +645,60 @@ bool correctIfEarly(cycle_state::State& st, int64_t* wakeAtUs) {
     recordSync(st);
   }
 
-  // 7. Misure di questa veglia nelle statistiche, anche se poi segue un
-  //    breve sonno: la radio è stata accesa comunque.
+  // Misure di questa veglia nelle statistiche, anche se poi segue un breve
+  // sonno: la radio è stata accesa comunque.
   cycle_state::addCheckTimes(check);
   if (sync.ok) {
     st.stats.ntpMs.add(sync.durationMs);
   }
+  cycle_state::addEventTimes(events);
   st.stats.radioMs.add(st.lastRadioMs);
+
+  // Con il calendario collegato contano gli eventi, anche senza NTP; senza
+  // calendario conta l'ora, come nella v0.3 (§5.3 della v0.4).
   cycle_state::Outcome outcome = cycle_state::outcomeFromCheck(check);
-  if (outcome == cycle_state::Outcome::kOk && !sync.ok) {
-    outcome = cycle_state::Outcome::kNoTime;
+  if (outcome == cycle_state::Outcome::kOk) {
+    if (eventsStatus == EventsStatus::kTried && !events.ok) {
+      outcome = cycle_state::Outcome::kEvents;
+    } else if (!linked && !sync.ok) {
+      outcome = cycle_state::Outcome::kNoTime;
+    }
   }
 
-  // 8. Controllo dopo la sincronizzazione: prima dell'ora piena di
+  // 9. Controllo dopo la sincronizzazione: prima dell'ora piena di
   //    riferimento si torna a dormire senza aggiornare (§5.4 della v0.3.1).
   int64_t wakeAtUs = 0;
-  if (sync.ok && correctIfEarly(st, &wakeAtUs)) {
-    printWakeSummary(st, outcome, sync, ntp, delayMeasured, delayUs, wakeAtUs);
+  if (sync.ok && correctIfEarly(st, syncedNowUs, &wakeAtUs)) {
+    printWakeSummary(st, outcome, sync, ntp, eventsText, delayMeasured, delayUs, wakeAtUs);
     if (st.wakeCount % STATS_BLOCK_EVERY_WAKES == 0) {
       cycle_state::printStats();
     }
     scheduler::sleepUntil(wakeAtUs);
   }
 
-  // 9. Stato e riga riassuntiva.
+  // 10. Stato e riga riassuntiva.
   st.lastOutcome = outcome;
   st.lastWifiReason = check.wifiReason;
+  st.lastEventError = events.error;
+  st.lastEventHttpStatus = events.httpStatus;
   st.lastAttemptS = cycle_state::realNowUs() / kUs;
   if (outcome == cycle_state::Outcome::kOk) {
-    st.lastOkReferenceS = st.referenceS;
+    st.lastOkReferenceS = referenceS;
+    recordUpdate(st, linked ? events.receivedAtUs : esp_timer_get_time());
   } else {
     ++st.failedCount;
   }
 
   wakeAtUs = planNextWakeUs(st);
-  printWakeSummary(st, outcome, sync, ntp, delayMeasured, delayUs, wakeAtUs);
+  printWakeSummary(st, outcome, sync, ntp, eventsText, delayMeasured, delayUs, wakeAtUs);
   if (st.wakeCount % STATS_BLOCK_EVERY_WAKES == 0) {
     cycle_state::printStats();
   }
 
-  // 10. Schermata 4. Un errore del display non ferma il ciclo (§6).
-  screens::showCycle(st, nextUpdateLine(st, wakeAtUs));
+  // 11. Schermata 4. Un errore del display non ferma il ciclo (§6).
+  screens::showCycle(st, linked, list, refMin, nextUpdateLine(st, wakeAtUs));
 
-  // 11. Deep sleep fino al prossimo risveglio, calcolato prima del
+  // 12. Deep sleep fino al prossimo risveglio, calcolato prima del
   //     refresh: il sonno si accorcia della durata del refresh.
   scheduler::sleepUntil(wakeAtUs);
 }

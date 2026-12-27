@@ -17,7 +17,7 @@ namespace {
 // Marcatore di validità: la memoria RTC dopo l'accensione è azzerata, ma un
 // valore scelto a caso distingue anche uno stato lasciato da un firmware
 // diverso. Va cambiato se cambia la struttura State.
-constexpr uint32_t kValidMarker = 0xA1A0C031;
+constexpr uint32_t kValidMarker = 0xA1A0C040;
 
 // RTC_DATA_ATTR mette la variabile nella memoria RTC lenta: il suo valore
 // iniziale (tutto zero) viene scritto solo agli avvii che non sono un
@@ -86,8 +86,9 @@ Outcome outcomeFromCheck(const Result& check) {
     case Error::kAssociationOther: return Outcome::kAssociationOther;
     case Error::kNoIpAddress: return Outcome::kNoIpAddress;
     case Error::kDnsFailed: return Outcome::kDns;
+    // Nel ciclo la prova si ferma al DNS: gli errori del passo 4 non arrivano.
     case Error::kTlsFailed:
-    case Error::kUnexpectedStatus: return Outcome::kHttps;
+    case Error::kUnexpectedStatus:
     case Error::kNone: break;
   }
   return Outcome::kNone;
@@ -103,10 +104,21 @@ const char* outcomeText(Outcome outcome) {
     case Outcome::kAssociationOther: return "associazione rifiutata";
     case Outcome::kNoIpAddress: return "nessun indirizzo IP";
     case Outcome::kDns: return "DNS";
-    case Outcome::kHttps: return "HTTPS";
     case Outcome::kNoTime: return "ora non ricevuta";
+    case Outcome::kEvents: return "eventi";
   }
   return "?";
+}
+
+void formatLastOutcome(char* out, size_t size) {
+  if (g_state.lastOutcome == Outcome::kEvents) {
+    event_source::formatError(out, size, g_state.lastEventError, g_state.lastEventHttpStatus);
+  } else if (g_state.lastOutcome == Outcome::kAssociationOther) {
+    snprintf(out, size, "%s, codice WiFi %d", outcomeText(g_state.lastOutcome),
+             g_state.lastWifiReason);
+  } else {
+    snprintf(out, size, "%s", outcomeText(g_state.lastOutcome));
+  }
 }
 
 void addCheckTimes(const Result& check) {
@@ -123,8 +135,14 @@ void addCheckTimes(const Result& check) {
   if (ok || failed > Step::kDns) {
     g_state.stats.dnsMs.add(check.dnsMs);
   }
-  if (ok) {
-    g_state.stats.httpsMs.add(check.httpsMs);
+}
+
+void addEventTimes(const event_source::Result& events) {
+  // Come per i passi della rete: un errore falserebbe le misure.
+  if (events.ok) {
+    g_state.stats.scriptMs.add(events.scriptMs);
+    g_state.stats.responseMs.add(events.responseMs);
+    g_state.stats.eventsMs.add(events.totalMs);
   }
 }
 
@@ -137,8 +155,10 @@ void printStats() {
   printStatLine("Associazione", s.assocMs, "ms", 0, false);
   printStatLine("Indirizzo IP", s.ipMs, "ms", 0, false);
   printStatLine("DNS", s.dnsMs, "ms", 0, false);
-  printStatLine("HTTPS", s.httpsMs, "ms", 0, false);
   printStatLine("NTP", s.ntpMs, "ms", 0, false);
+  printStatLine("Eventi script", s.scriptMs, "ms", 0, false);
+  printStatLine("Eventi risp.", s.responseMs, "ms", 0, false);
+  printStatLine("Eventi totale", s.eventsMs, "ms", 0, false);
   printStatLine("Radio accesa", s.radioMs, "ms", 0, false);
   printStatLine("Deriva", s.driftPct, "%", 2, true);
   printStatLine("Ritardo ora", s.delayS, "s", 1, true);

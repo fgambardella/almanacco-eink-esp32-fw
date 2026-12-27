@@ -9,7 +9,8 @@
 // in ora locale a cavallo dei cambi d'ora del 2027, calcolo del prossimo
 // risveglio con le costanti dell'ambiente normale, correzione con la deriva
 // stimata, stima dell'ora reale, controllo dopo l'NTP e validazione dei
-// pacchetti NTP costruiti a mano.
+// pacchetti NTP costruiti a mano. Dalla v0.4 anche la logica degli eventi
+// (self_check_events, §8.1 della specifica v0.4).
 
 #pragma once
 

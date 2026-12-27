@@ -4,6 +4,26 @@ Il firmware di Almanacco è scritto **senza consultare il codice di altri proget
 
 Questo file si aggiorna a ogni versione.
 
+## v0.4.0 "Eventi del giorno" (27 dicembre 2026)
+
+**Implementazione**: Claude Code (modello Claude Opus 5.6, Anthropic), in una sessione nuova, sotto la supervisione di Flavio Gambardella, a partire dalla specifica [docs/specs/almanacco-spec-fw-v0.4-eventi.md](docs/specs/almanacco-spec-fw-v0.4-eventi.md). Vale per il firmware e per lo script Google. Nessun progetto di calendario e-ink (in particolare `kristiantm/eink-family-calendar-esp32`, il suo Google Script e il suo tutorial) è stato cercato, aperto o consultato. Unica libreria nuova: ArduinoJson 7.4.3, autorizzata da Flavio. Le pagine web sono state lette da un agente ausiliario con l'elenco degli indirizzi da aprire.
+
+### Fonti consultate
+
+| Fonte | Cosa è stato usato | Link | Licenza |
+| --- | --- | --- | --- |
+| Specifica Almanacco v0.4 | Comportamento, formato, testi, costanti, casi delle verifiche | `docs/specs/almanacco-spec-fw-v0.4-eventi.md` | del progetto |
+| Google Apps Script, `CalendarApp`, `Calendar`, `CalendarEvent` | Autorizzazioni di ogni funzione usata (tutte accettano `calendar.readonly`); `getCalendarById()` restituisce `null`; date degli eventi di tutto il giorno nel fuso dello script; `getId()` uguale per tutte le ripetizioni; `getMyStatus()` | https://developers.google.com/apps-script/reference/calendar/calendar-app (e pagine `calendar`, `calendar-event`) | CC-BY 4.0 (documentazione) |
+| Google Apps Script, app web e manifest | `doGet`, `doPost`, `e.postData.contents`; `ANYONE_ANONYMOUS`, `USER_DEPLOYING`, `oauthScopes`, `exceptionLogging` | https://developers.google.com/apps-script/guides/web , https://developers.google.com/apps-script/manifest , https://developers.google.com/apps-script/manifest/web-app-api-executable | CC-BY 4.0 (documentazione) |
+| Google Apps Script, Content service | Reindirizzamento a un indirizzo monouso su `script.googleusercontent.com` | https://developers.google.com/apps-script/guides/content | CC-BY 4.0 (documentazione) |
+| Google Apps Script, `ScriptApp`, `Service`, `Utilities` | `getUrl()` (`null` o indirizzo di sviluppo); `getUuid()`, `computeDigest()`, `formatDate()`, `parseDate()` | https://developers.google.com/apps-script/reference/script/script-app , https://developers.google.com/apps-script/reference/script/service , https://developers.google.com/apps-script/reference/utilities/utilities | CC-BY 4.0 (documentazione) |
+| Google Apps Script, deployment | Nuova versione dello stesso deployment con URL invariato; archiviazione | https://developers.google.com/apps-script/concepts/deployments | CC-BY 4.0 (documentazione) |
+| ArduinoJson, notizie e registro PlatformIO (`pio pkg show`) | Ultima versione stabile 7.4.3 e avviso di sicurezza del 2 marzo 2026 | https://arduinojson.org/news/ , https://arduinojson.org/news/2026/03/02/security-update/ | MIT |
+| Core Arduino-ESP32 3.3.12, `NetworkClientSecure` (`.h`, `.cpp`, righe di `ssl_client.cpp` su timeout e log), `NetworkManager.cpp`, `STA.cpp`, `WiFiSTA.cpp`, `Arduino.h` | `connect()` con indirizzo e nome host, timeout, `lastError()`; `begin()` si scollega da solo se già collegato; `SET_LOOP_TASK_STACK_SIZE` | https://github.com/espressif/arduino-esp32 (copia installata da PlatformIO) | LGPL-2.1 / Apache-2.0 |
+| Conoscenza generale del modello | HTTP/1.1 (RFC 9112: blocchi, lunghezza, fine del corpo), API di ArduinoJson 7, JavaScript e DOM (MDN), nomi delle voci dell'editor di Apps Script in italiano | https://www.rfc-editor.org/rfc/rfc9112 , https://arduinojson.org/v7/ , https://developer.mozilla.org | n/d |
+| Comando `date` di macOS | Istanti UTC dei casi "data richiesta" | n/d | n/d |
+| `clang++` di macOS, Node.js | Prove sul computer con intestazioni, connessioni e servizi Google finti scritti per l'occasione in `.pio/hosttest/` (non nel repository) | n/d | n/d |
+
 ## v0.3.1 "NTP nostro e risveglio dopo l'ora" (20 dicembre 2026)
 
 **Implementazione**: Claude Code (modello Claude Opus 5.5, Anthropic), in una sessione nuova, sotto la supervisione di Flavio Gambardella, a partire dalla specifica [docs/specs/almanacco-spec-fw-v0.3.1-ntp-puntualita.md](docs/specs/almanacco-spec-fw-v0.3.1-ntp-puntualita.md). Nessun progetto di calendario e-ink (in particolare `kristiantm/eink-family-calendar-esp32` e il suo tutorial) è stato cercato, aperto o consultato. Nessuna libreria esterna. Il client NTP è scritto dalle RFC 4330 e 5905: **nessuna implementazione NTP esistente** (librerie NTP per Arduino, client SNTP di lwIP o di ESP-IDF) è stata aperta o presa a riferimento. In questa sessione non sono state aperte pagine web: le RFC vengono dalla conoscenza generale del modello, le API dalle intestazioni e dalla configurazione installate da PlatformIO in `~/.platformio/packages`.

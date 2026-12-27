@@ -4,6 +4,8 @@
 // Prova di connettività in quattro passi misurati (§5.5 della specifica):
 // 1. associazione alla rete WiFi; 2. indirizzo IP dal router (DHCP);
 // 3. risoluzione DNS; 4. richiesta HTTPS con verifica del certificato.
+// Dalla v0.4 la prova può fermarsi al DNS: il passo 4 lo sostituisce la
+// richiesta degli eventi, e nel ciclo orario non si fa mai.
 //
 // Il risultato è una struttura riusabile nelle versioni successive, dove la
 // stessa prova misurerà il tempo di radio accesa a ogni risveglio orario.
@@ -51,6 +53,7 @@ struct Result {
   uint32_t ipMs = 0;
   uint32_t dnsMs = 0;
   uint32_t httpsMs = 0;
+  bool httpsTried = false;  // il passo 4 era previsto ed è stato eseguito
   uint32_t totalMs = 0;
 
   // Nome e password sono giusti se l'associazione e l'indirizzo IP sono
@@ -68,12 +71,13 @@ struct Result {
 // Chiamata all'inizio di ogni passo (dal task che esegue la prova).
 using StepCallback = void (*)(Step step);
 
-// Esegue la prova, bloccante (al massimo la somma dei timeout). Il WiFi deve
+// Esegue la prova fino al passo lastStep (kDns o kHttps), bloccante (al
+// massimo la somma dei timeout). Il WiFi deve
 // essere già acceso in modalità STA o AP+STA. Alla fine la cornice resta
 // collegata alla rete se i passi 1-2 sono riusciti; altrimenti il tentativo
 // di collegamento viene interrotto. Stampa in seriale ogni passo, i tempi e
 // la riga riassuntiva, ma mai la password.
-Result run(const char* ssid, const char* pass, StepCallback onStep = nullptr);
+Result run(const char* ssid, const char* pass, Step lastStep, StepCallback onStep = nullptr);
 
 // Testo breve del passo, in ASCII (per seriale e display).
 const char* stepName(Step step);

@@ -14,6 +14,8 @@
 
 #include "connectivity_check.h"
 #include "cycle_state.h"
+#include "event_source.h"
+#include "setup_check.h"
 
 namespace screens {
 
@@ -30,19 +32,22 @@ RefreshOutcome showBlank();
 // Schermata 1 "Istruzioni": nome e password dell'hotspot, indirizzo della pagina.
 RefreshOutcome showInstructions(const String& apSsid, const String& apPass);
 
-// Schermata 2 "Esito" della prova di connettività sulla rete wifiSsid.
+// Schermata 2 "Esito" della prova sulla rete wifiSsid, calendario compreso.
 // timeLine dice se l'ora è arrivata (vuota se la prova è fallita prima);
 // nextUpdateLine è la riga "Prossimo aggiornamento: ..." (§6 della v0.3).
-RefreshOutcome showResult(const String& wifiSsid, const connectivity_check::Result& result,
+RefreshOutcome showResult(const String& wifiSsid, const setup_check::Outcome& result,
                           const String& timeLine, const String& nextUpdateLine);
 
 // Schermata 3 "Configurazione non completata".
 RefreshOutcome showNotConfigured();
 
-// Schermata 4 "Prova del ciclo orario", a ogni risveglio dal timer:
-// ultimo aggiornamento riuscito, contatori, esito dell'ultimo tentativo,
-// deriva stimata, risvegli anticipati e ora del prossimo aggiornamento
-// (nextUpdateLine).
-RefreshOutcome showCycle(const cycle_state::State& st, const String& nextUpdateLine);
+// Schermata 4 "Prova degli eventi", a ogni risveglio dal timer. Dopo un
+// aggiornamento riuscito elenca gli eventi non ancora conclusi all'ora piena
+// di riferimento (refMin, -1 se manca); dopo un errore dice che non sono
+// disponibili e non mostra mai un elenco. linked = calendario collegato: se
+// non lo è, la schermata è quella della v0.3.1.
+RefreshOutcome showCycle(const cycle_state::State& st, bool linked,
+                         const event_source::EventList& events, int16_t refMin,
+                         const String& nextUpdateLine);
 
 }  // namespace screens

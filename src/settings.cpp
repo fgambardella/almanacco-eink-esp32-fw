@@ -5,22 +5,26 @@
 
 #include <Preferences.h>
 
+#include "calendar_code.h"
+
 namespace settings {
 
 namespace {
 
 constexpr const char* kNamespace = "almanacco";
 
-// Versione dello schema delle impostazioni. v0.2 = 1. Aggiungere un campo
-// non richiede di cambiarla: si cambia solo se un campo esistente cambia
-// significato o formato, e allora load() farà la migrazione.
-constexpr uint16_t kSchemaVersion = 1;
+// Versione dello schema delle impostazioni: 1 = v0.2, 2 = v0.4 (aggiunti
+// cal_url e cal_key). I campi della versione 1 non cambiano, quindi rete e
+// password dell'hotspot si conservano senza nessuna migrazione.
+constexpr uint16_t kSchemaVersion = 2;
 
 // Nomi delle chiavi (NVS accetta al massimo 15 caratteri).
 constexpr const char* kKeySchema = "schema";
 constexpr const char* kKeyWifiSsid = "wifi_ssid";
 constexpr const char* kKeyWifiPass = "wifi_pass";
 constexpr const char* kKeyApPass = "ap_pass";
+constexpr const char* kKeyCalUrl = "cal_url";
+constexpr const char* kKeyCalKey = "cal_key";
 
 // Apre il namespace in scrittura e, se è la prima volta, registra la
 // versione dello schema. Le chiavi già presenti non vengono toccate.
@@ -49,7 +53,17 @@ Settings load() {
   if (prefs.isKey(kKeyWifiSsid)) s.wifiSsid = prefs.getString(kKeyWifiSsid);
   if (prefs.isKey(kKeyWifiPass)) s.wifiPass = prefs.getString(kKeyWifiPass);
   if (prefs.isKey(kKeyApPass)) s.apPass = prefs.getString(kKeyApPass);
+  if (prefs.isKey(kKeyCalUrl)) s.calUrl = prefs.getString(kKeyCalUrl);
+  if (prefs.isKey(kKeyCalKey)) s.calKey = prefs.getString(kKeyCalKey);
   prefs.end();
+
+  const bool anyCalendar = s.calUrl.length() > 0 || s.calKey.length() > 0;
+  if (anyCalendar && !(calendar_code::isValidUrl(s.calUrl.c_str()) &&
+                       calendar_code::isValidKey(s.calKey.c_str()))) {
+    Serial.println("Impostazioni: collegamento al calendario incompleto, considerato assente");
+    s.calUrl = "";
+    s.calKey = "";
+  }
   return s;
 }
 
@@ -72,6 +86,33 @@ bool saveApPass(const String& apPass) {
     return false;
   }
   const bool ok = prefs.putString(kKeyApPass, apPass) == apPass.length();
+  prefs.end();
+  return ok;
+}
+
+bool saveCalendar(const String& url, const String& key) {
+  Preferences prefs;
+  if (!openForWrite(prefs)) {
+    return false;
+  }
+  // L'URL si toglie prima e si riscrive per ultimo: se la corrente manca a
+  // metà resta un collegamento incompleto, che si riconosce, e non un URL
+  // nuovo con la chiave vecchia.
+  prefs.remove(kKeyCalUrl);
+  const bool ok = prefs.putString(kKeyCalKey, key) == key.length() &&
+                  prefs.putString(kKeyCalUrl, url) == url.length();
+  prefs.end();
+  return ok;
+}
+
+bool clearCalendar() {
+  Preferences prefs;
+  if (!openForWrite(prefs)) {
+    return false;
+  }
+  prefs.remove(kKeyCalUrl);
+  prefs.remove(kKeyCalKey);
+  const bool ok = !prefs.isKey(kKeyCalUrl) && !prefs.isKey(kKeyCalKey);
   prefs.end();
   return ok;
 }

@@ -13,6 +13,7 @@
 #include "board_pins.h"
 #include "ntp_client.h"
 #include "scheduler.h"
+#include "self_check_events.h"
 #include "time_sync.h"
 
 namespace self_check {
@@ -416,7 +417,7 @@ void runNtpCases() {
 int run() {
   g_ok = 0;
   g_errors = 0;
-  Serial.println("Verifiche automatiche (par. 7 della specifica v0.3.1)");
+  Serial.println("Verifiche automatiche (par. 7 della specifica v0.3.1, par. 8.1 della v0.4)");
   runTzCases();
   runSleepCases();
   runProgrammedCases();
@@ -424,6 +425,7 @@ int run() {
   runEstimateCases();
   runAfterSyncCases();
   runNtpCases();
+  runEventCases(&g_ok, &g_errors);
   Serial.printf("Verifiche: %d OK, %d ERRORE\n", g_ok, g_errors);
   return g_errors;
 }

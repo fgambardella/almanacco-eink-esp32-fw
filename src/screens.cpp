@@ -14,6 +14,7 @@
 
 #include "board_pins.h"
 #include "display_power.h"
+#include "event_view.h"
 #include "time_sync.h"
 
 namespace screens {
@@ -170,20 +171,13 @@ int16_t textWidth(const String& text) {
 
 // I font di Adafruit GFX contengono solo i caratteri ASCII stampabili, e
 // fino alla v0.6 il display resta in ASCII (§6): ogni carattere non ASCII
-// del nome di una rete diventa un solo "?". In UTF-8 un carattere accentato
-// occupa più byte: i byte di continuazione (10xxxxxx) si saltano.
+// del nome di una rete o di un titolo diventa un solo "?".
 String toDisplayAscii(const String& text) {
-  String out;
-  out.reserve(text.length());
-  for (size_t i = 0; i < text.length(); ++i) {
-    const uint8_t c = static_cast<uint8_t>(text[i]);
-    if (c >= 0x20 && c < 0x7F) {
-      out += static_cast<char>(c);
-    } else if ((c & 0xC0) != 0x80) {
-      out += '?';
-    }
-  }
-  return out;
+  // Il testo in ASCII non è mai più lungo dell'originale; i più lunghi sono
+  // i titoli degli eventi.
+  char out[EVENT_TITLE_MAX_BYTES + 1];
+  event_view::toAscii(out, sizeof(out), text.c_str());
+  return String(out);
 }
 
 // Scrive una riga a partire da x; se è troppo larga la accorcia con "...".
@@ -252,6 +246,143 @@ String wifiErrorText(const connectivity_check::Result& r) {
   }
 }
 
+// Riga del calendario per la schermata 2, vuota se la richiesta non si è
+// potuta fare per un errore del WiFi (che è già scritto sopra).
+String calendarLine(const setup_check::Outcome& check) {
+  if (!check.linked) {
+    return "Calendario: non collegato";
+  }
+  if (!check.net.credentialsValid()) {
+    return "";
+  }
+  if (!check.eventsTried) {
+    return String("Calendario: errore (") + connectivity_check::stepName(check.net.failedStep) + ")";
+  }
+  if (!check.events.ok) {
+    char error[32];
+    event_source::formatError(error, sizeof(error), check.events.error, check.events.httpStatus);
+    return String("Calendario: errore (") + error + ")";
+  }
+  return String("Calendario: OK, ") + String(check.eventsTotal) +
+         (check.eventsTotal == 1 ? " evento oggi" : " eventi oggi");
+}
+
+// "2026-12-28" -> "Lun 28/12/2026".
+void formatIsoDayDate(char* out, size_t size, const char* iso) {
+  struct tm day = {};
+  day.tm_year = atoi(iso) - 1900;
+  day.tm_mon = atoi(iso + 5) - 1;
+  day.tm_mday = atoi(iso + 8);
+  // Mezzogiorno: lontano dai cambi d'ora, il giorno non può scivolare.
+  day.tm_hour = 12;
+  day.tm_isdst = -1;
+  time_sync::formatDayDate(out, size, mktime(&day));
+}
+
+// --- Parti della schermata 4 -------------------------------------------------
+
+constexpr int16_t kEventLine = 32;    // interlinea dell'elenco: 8 eventi e due avvisi
+constexpr int16_t kFooterLine = 34;   // interlinea delle righe di servizio in basso
+constexpr int16_t kColumnGap = 14;    // spazio tra orario e titolo
+
+// Ora e data dell'ultimo aggiornamento RIUSCITO, non quelle attuali: se la
+// rete manca, chi guarda la cornice capisce a quando risalgono i dati.
+// eventsDate è la data degli eventi mostrati, nullptr se non ce ne sono: in
+// quel caso si scrive la data dell'aggiornamento.
+int16_t drawLastUpdate(const cycle_state::State& st, const char* eventsDate, int16_t y,
+                       int16_t lineHeight) {
+  char line[40];
+  if (st.lastUpdateS != 0) {
+    char hhmm[8];
+    time_sync::formatLocal(hhmm, sizeof(hhmm), static_cast<time_t>(st.lastUpdateS), "%H:%M");
+    snprintf(line, sizeof(line), "Aggiornato alle %s", hhmm);
+  } else {
+    snprintf(line, sizeof(line), "%s", st.hasUpdate ? "Ora non disponibile" : "Mai aggiornato");
+  }
+  display.setCursor(kMarginX, y);
+  display.print(line);
+  if (eventsDate != nullptr) {
+    formatIsoDayDate(line, sizeof(line), eventsDate);
+  } else if (st.lastUpdateS != 0) {
+    time_sync::formatDayDate(line, sizeof(line), static_cast<time_t>(st.lastUpdateS));
+  } else {
+    return y + lineHeight;
+  }
+  y += lineHeight;
+  display.setCursor(kMarginX, y);
+  display.print(line);
+  return y + lineHeight;
+}
+
+// "Ultimo tentativo 09:00: errore (chiave errata)".
+String lastAttemptLine(const cycle_state::State& st) {
+  String text = "Ultimo tentativo";
+  if (st.everSynced) {
+    char hhmm[8];
+    time_sync::formatLocal(hhmm, sizeof(hhmm), static_cast<time_t>(st.lastAttemptS), "%H:%M");
+    text += String(" ") + hhmm;
+  }
+  char error[64];
+  cycle_state::formatLastOutcome(error, sizeof(error));
+  return text + ": errore (" + error + ")";
+}
+
+void drawEvents(const event_source::EventList& events, int16_t refMin, int16_t y) {
+  display.setFont(&FreeSans12pt7b);
+  const event_view::Visible v = event_view::select(events, refMin);
+  char line[48];
+
+  // I titoli si allineano dopo l'orario più largo tra quelli mostrati.
+  int16_t whenWidth = 0;
+  for (uint8_t i = 0; i < v.shown; ++i) {
+    event_view::formatWhen(line, sizeof(line), events.events[v.index[i]]);
+    whenWidth = max(whenWidth, textWidth(line));
+  }
+  for (uint8_t i = 0; i < v.shown; ++i) {
+    const event_source::Event& e = events.events[v.index[i]];
+    event_view::formatWhen(line, sizeof(line), e);
+    display.setCursor(kMarginX, y);
+    display.print(line);
+    drawFitted(toDisplayAscii(e.title), kMarginX + whenWidth + kColumnGap, y);
+    y += kEventLine;
+  }
+  if (v.others > 0) {
+    snprintf(line, sizeof(line), "... e altri %u", static_cast<unsigned>(v.others));
+    display.setCursor(kMarginX, y);
+    display.print(line);
+    y += kEventLine;
+  }
+  const char* empty = event_view::emptyText(events, v);
+  if (empty != nullptr) {
+    display.setCursor(kMarginX, y);
+    display.print(empty);
+    y += kEventLine;
+  }
+  if (events.ignored > 0) {
+    snprintf(line, sizeof(line), "Attenzione: %u %s", static_cast<unsigned>(events.ignored),
+             events.ignored == 1 ? "calendario non letto" : "calendari non letti");
+    display.setCursor(kMarginX, y);
+    display.print(line);
+  }
+}
+
+String wakesLine(const cycle_state::State& st) {
+  char line[64];
+  snprintf(line, sizeof(line), "Risvegli: %lu (falliti: %lu)",
+           static_cast<unsigned long>(st.wakeCount), static_cast<unsigned long>(st.failedCount));
+  return String(line);
+}
+
+// Deriva stimata, quella usata per correggere i sonni (§6 della v0.3.1).
+String driftLine(const cycle_state::State& st) {
+  if (!st.driftEstimateValid) {
+    return "Deriva stimata: non ancora misurata";
+  }
+  char drift[16];
+  time_sync::formatDecimal(drift, sizeof(drift), st.driftEstimatePct, 1, true);
+  return String("Deriva stimata: ") + drift + " %";
+}
+
 }  // namespace
 
 RefreshOutcome showBlank() {
@@ -309,9 +440,9 @@ RefreshOutcome showInstructions(const String& apSsid, const String& apPass) {
   });
 }
 
-RefreshOutcome showResult(const String& wifiSsid, const connectivity_check::Result& result,
+RefreshOutcome showResult(const String& wifiSsid, const setup_check::Outcome& check,
                           const String& timeLine, const String& nextUpdateLine) {
-  using connectivity_check::Step;
+  const connectivity_check::Result& result = check.net;
   return refresh("Esito", [&] {
     drawBorder();
     display.setTextColor(GxEPD_BLACK);
@@ -325,10 +456,19 @@ RefreshOutcome showResult(const String& wifiSsid, const connectivity_check::Resu
     display.setCursor(kMarginX, y);
     if (!credentialsOk) {
       display.print("Errore: " + wifiErrorText(result));
-    } else if (result.ok) {
+    } else if (check.internetOk()) {
       display.print("Internet: OK");
     } else {
-      display.printf("Internet: errore (%s)", connectivity_check::stepName(result.failedStep));
+      // Con il calendario la prova della rete si ferma al DNS: se quello è
+      // riuscito, a mancare è la connessione sicura a Google.
+      const connectivity_check::Step step =
+          result.ok ? connectivity_check::Step::kHttps : result.failedStep;
+      display.printf("Internet: errore (%s)", connectivity_check::stepName(step));
+    }
+    const String calendar = calendarLine(check);
+    if (calendar.length() > 0) {
+      y += kLine12 + 8;
+      drawFitted(calendar, kMarginX, y);
     }
     if (timeLine.length() > 0) {
       y += kLine12 + 8;
@@ -358,80 +498,56 @@ RefreshOutcome showNotConfigured() {
   });
 }
 
-RefreshOutcome showCycle(const cycle_state::State& st, const String& nextUpdateLine) {
-  using cycle_state::Outcome;
-  return refresh("Prova del ciclo orario", [&] {
+RefreshOutcome showCycle(const cycle_state::State& st, bool linked,
+                         const event_source::EventList& events, int16_t refMin,
+                         const String& nextUpdateLine) {
+  return refresh("Prova degli eventi", [&] {
     drawBorder();
     display.setTextColor(GxEPD_BLACK);
-    int16_t y = drawTitle("Almanacco v0.3", 90);
-
-    // Ultimo aggiornamento RIUSCITO (non l'ora attuale): se la rete manca,
-    // chi guarda la cornice capisce da quanto i dati non si aggiornano.
-    y += kLine18 + 8;
-    display.setFont(&FreeSansBold18pt7b);
-    if (st.everSynced) {
-      char line[40];
-      char hhmm[8];
-      time_sync::formatLocal(hhmm, sizeof(hhmm), static_cast<time_t>(st.lastSyncS), "%H:%M");
-      snprintf(line, sizeof(line), "Aggiornato alle %s", hhmm);
-      display.setCursor(kMarginX, y);
-      display.print(line);
-      y += kLine18;
-      time_sync::formatDayDate(line, sizeof(line), static_cast<time_t>(st.lastSyncS));
-      display.setCursor(kMarginX, y);
-      display.print(line);
-    } else {
-      display.setCursor(kMarginX, y);
-      display.print("Ora non disponibile");
-    }
-
-    y += kLine18 + kLine12;
-    display.setFont(&FreeSans12pt7b);
-    char line[64];
-    snprintf(line, sizeof(line), "Risvegli: %lu (falliti: %lu)",
-             static_cast<unsigned long>(st.wakeCount), static_cast<unsigned long>(st.failedCount));
-    display.setCursor(kMarginX, y);
-    display.print(line);
-
-    y += kLine12;
+    int16_t y = drawTitle("Almanacco v0.4", 90);
+    const bool lastOk = st.lastOutcome == cycle_state::Outcome::kOk;
     char seconds[16];
     time_sync::formatDecimal(seconds, sizeof(seconds), st.lastRadioMs / 1000.0, 1);
-    const bool lastOk = st.lastOutcome == Outcome::kOk;
-    snprintf(line, sizeof(line), "Ultima connessione: %s, %s s", lastOk ? "OK" : "errore", seconds);
-    display.setCursor(kMarginX, y);
-    display.print(line);
 
-    if (!lastOk) {
-      y += kLine12;
-      char hhmm[8];
-      time_sync::formatLocal(hhmm, sizeof(hhmm), static_cast<time_t>(st.lastAttemptS), "%H:%M");
-      String text = String("Ultimo tentativo ") + hhmm + ": errore (" +
-                    cycle_state::outcomeText(st.lastOutcome);
-      if (st.lastOutcome == Outcome::kAssociationOther) {
-        text += ", codice WiFi " + String(st.lastWifiReason);
-      }
-      text += ")";
-      drawFitted(text, kMarginX, y);
-    }
-
-    // Deriva stimata, quella usata per correggere i sonni (§6 della v0.3.1).
-    y += kLine12;
-    if (st.driftEstimateValid) {
-      char drift[16];
-      time_sync::formatDecimal(drift, sizeof(drift), st.driftEstimatePct, 1, true);
-      snprintf(line, sizeof(line), "Deriva stimata: %s %%", drift);
+    display.setFont(&FreeSansBold18pt7b);
+    y += 6;
+    if (linked && lastOk) {
+      y = drawLastUpdate(st, events.date, y, kLine18);
+      drawEvents(events, refMin, y);
+    } else if (linked) {
+      // Dopo un errore nessun elenco: quello vecchio potrebbe non valere
+      // più, e "Nessun evento oggi" sarebbe falso.
+      drawFitted("Eventi non disponibili", kMarginX, y);
+      display.setFont(&FreeSans12pt7b);
+      y = drawLastUpdate(st, nullptr, y + kLine18, kLine12);
+      drawWrapped(lastAttemptLine(st), kMarginX, y, kLine12);
     } else {
-      snprintf(line, sizeof(line), "Deriva stimata: non ancora misurata");
+      y = drawLastUpdate(st, nullptr, y, kLine18);
+      display.setFont(&FreeSans12pt7b);
+      display.setCursor(kMarginX, y);
+      display.print("Calendario non collegato");
+      y += kLine12;
+      display.setCursor(kMarginX, y);
+      display.printf("Ultima connessione: %s, %s s", lastOk ? "OK" : "errore", seconds);
+      y += kLine12;
+      if (!lastOk) {
+        drawWrapped(lastAttemptLine(st), kMarginX, y, kLine12);
+      }
     }
-    display.setCursor(kMarginX, y);
-    display.print(line);
 
-    y += kLine12;
-    snprintf(line, sizeof(line), "Risvegli anticipati: %lu", static_cast<unsigned long>(st.earlyCount));
-    display.setCursor(kMarginX, y);
-    display.print(line);
-
-    y += 2 * kLine12;
+    // Righe di servizio, sempre in fondo.
+    display.setFont(&FreeSans12pt7b);
+    y = display.height() - 40 - 3 * kFooterLine;
+    drawFitted(wakesLine(st), kMarginX, y);
+    y += kFooterLine;
+    if (linked) {
+      drawFitted(String("Radio accesa: ") + seconds + " s", kMarginX, y);
+    } else {
+      drawFitted("Risvegli anticipati: " + String(st.earlyCount), kMarginX, y);
+    }
+    y += kFooterLine;
+    drawFitted(driftLine(st), kMarginX, y);
+    y += kFooterLine;
     drawFitted(nextUpdateLine, kMarginX, y);
   });
 }

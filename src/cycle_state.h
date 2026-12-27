@@ -12,24 +12,26 @@
 
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "connectivity_check.h"
+#include "event_source.h"
 
 namespace cycle_state {
 
 // Esito dell'ultimo tentativo: riuscito o passo fallito (testi del §6).
 enum class Outcome : uint8_t {
   kNone = 0,          // nessun tentativo ancora
-  kOk,                // prova di connettività e NTP riusciti
+  kOk,                // aggiornamento riuscito (vedi State::hasUpdate)
   kNetworkNotFound,   // rete non trovata
   kWrongPassword,     // password errata
   kNoRouterAnswer,    // associazione senza risposta entro il timeout
   kAssociationOther,  // associazione rifiutata per un altro motivo (vedi wifiReason)
   kNoIpAddress,       // nessun indirizzo IP
   kDns,               // DNS
-  kHttps,             // HTTPS
-  kNoTime,            // ora non ricevuta
+  kNoTime,            // ora non ricevuta (solo senza calendario)
+  kEvents,            // eventi non ricevuti (vedi lastEventError)
 };
 
 // Minimo, media e massimo di una grandezza misurata a ogni risveglio.
@@ -47,7 +49,9 @@ struct Stats {
   Stat assocMs;  // passo 1 della prova di connettività
   Stat ipMs;     // passo 2
   Stat dnsMs;    // passo 3
-  Stat httpsMs;  // passo 4
+  Stat scriptMs;    // eventi: dalla connessione al reindirizzamento
+  Stat responseMs;  // eventi: seconda connessione
+  Stat eventsMs;    // eventi: richiesta completa
   Stat ntpMs;    // sincronizzazione NTP riuscita
   Stat radioMs;  // radio accesa in totale, dall'accensione allo spegnimento del WiFi
   Stat driftPct;  // deriva misurata del timer del deep sleep, in percento
@@ -77,9 +81,13 @@ struct State {
   // per cui il risveglio è programmato (§5.1). 0 se il sonno non è
   // allineato (ora mai sincronizzata).
   int64_t referenceS;
-  // Ora piena di riferimento dell'ultimo aggiornamento riuscito: dalla v0.4
-  // darà la data per cui chiedere gli eventi.
+  // Ora piena di riferimento dell'ultimo aggiornamento riuscito.
   int64_t lastOkReferenceS;
+  // Ultimo aggiornamento riuscito (§5.3 della v0.4): con il calendario
+  // collegato quando sono arrivati eventi validi, altrimenti quando è stata
+  // sincronizzata l'ora. lastUpdateS è 0 se l'ora non era nota.
+  bool hasUpdate;
+  int64_t lastUpdateS;
   uint8_t shortSleeps;  // brevi sonni consecutivi dopo l'NTP per referenceS
 
   int64_t expectedWakeUs;    // istante previsto del prossimo risveglio (ora reale stimata, UTC)
@@ -97,12 +105,14 @@ struct State {
   float driftEstimatePct;
 
   uint32_t wakeCount;        // risvegli dal timer, compresi quelli finiti con un breve sonno
-  uint32_t failedCount;      // risvegli con un errore (WiFi, connettività o NTP)
+  uint32_t failedCount;      // risvegli senza un aggiornamento riuscito
   uint32_t earlyCount;       // anticipi scoperti dopo l'NTP e corretti con un breve sonno
   uint32_t uncorrectedCount;  // anticipi non corretti (già MAX_SHORT_SLEEPS brevi sonni)
 
   Outcome lastOutcome;
   int lastWifiReason;        // codice WiFi dell'ultimo errore di associazione
+  event_source::Error lastEventError;  // errore degli eventi, se lastOutcome è kEvents
+  int lastEventHttpStatus;             // codice HTTP, se l'errore è kHttpStatus
   int64_t lastAttemptS;      // istante dell'ultimo tentativo (ora interna)
   uint32_t lastRadioMs;      // radio accesa nell'ultimo tentativo
 
@@ -125,12 +135,19 @@ int64_t realNowUs();
 // Esito della prova di connettività tradotto in quello del ciclo.
 Outcome outcomeFromCheck(const connectivity_check::Result& check);
 
-// Testo breve dell'esito, solo ASCII (display e seriale).
+// Testo breve dell'esito dell'ultimo tentativo, solo ASCII (display e
+// seriale), con il codice per gli errori WiFi generici e HTTP.
+void formatLastOutcome(char* out, size_t size);
+
+// Testo breve di un passo della rete o dell'ora (mai kEvents).
 const char* outcomeText(Outcome outcome);
 
 // Aggiunge alle statistiche i tempi della prova di connettività (solo i
 // passi eseguiti e riusciti).
 void addCheckTimes(const connectivity_check::Result& check);
+
+// Aggiunge alle statistiche i tempi di una richiesta di eventi riuscita.
+void addEventTimes(const event_source::Result& events);
 
 // Stampa in seriale il blocco completo delle statistiche.
 void printStats();

@@ -7,8 +7,9 @@
 // collegamento sulla breadboard, cambi una riga sola in questo file. Dalla
 // v0.2 qui stanno anche le costanti del WiFi, del portale di configurazione
 // e della prova di connettività, dalla v0.3 quelle dell'ora e del ciclo di
-// aggiornamento, dalla v0.3.1 quelle del client NTP e della deriva: ogni
-// durata e ogni timeout si cambia in un posto solo.
+// aggiornamento, dalla v0.3.1 quelle del client NTP e della deriva, dalla
+// v0.4 quelle della richiesta degli eventi: ogni durata e ogni timeout si
+// cambia in un posto solo.
 
 #pragma once
 
@@ -258,3 +259,45 @@ constexpr CycleTiming CYCLE_TIMING = HOURLY_TIMING;
 
 // Ogni quanti risvegli la seriale stampa il blocco completo delle statistiche.
 constexpr uint32_t STATS_BLOCK_EVERY_WAKES = 6;
+
+// --- Eventi del calendario (specifica v0.4) --------------------------------
+
+// Tempo massimo di tutta la richiesta degli eventi, reindirizzamento
+// compreso (§5.4.7). Lo script di Google impiega di solito qualche secondo;
+// oltre 20 s la radio accesa costa più di un aggiornamento saltato.
+constexpr uint32_t EVENTS_TOTAL_TIMEOUT_MS = 20UL * 1000UL;
+
+// Attesa massima per risolvere ciascuno dei due nomi di Google, sempre
+// dentro il tempo complessivo: come il passo DNS della prova di connettività.
+constexpr uint32_t EVENTS_DNS_TIMEOUT_MS = 5UL * 1000UL;
+
+// Corpo massimo della risposta (§5.4.4): 20 eventi da 80 caratteri stanno
+// in circa 8 KB; il limite protegge la memoria da risposte anomale.
+constexpr size_t EVENTS_MAX_BODY_BYTES = 16UL * 1024UL;
+
+// Lunghezza massima di una riga di intestazione HTTP che ci interessa, cioè
+// l'indirizzo monouso di Google (alcune centinaia di caratteri).
+constexpr size_t EVENTS_MAX_HEADER_LINE = 2048;
+
+// Eventi al massimo nella risposta e caratteri Unicode al massimo in un
+// titolo: sono i limiti dello script (§3.5), qui ricontrollati. In UTF-8 un
+// carattere occupa fino a 4 byte.
+constexpr size_t EVENTS_MAX_COUNT = 20;
+constexpr size_t EVENT_TITLE_MAX_CHARS = 80;
+constexpr size_t EVENT_TITLE_MAX_BYTES = EVENT_TITLE_MAX_CHARS * 4;
+
+// Eventi al massimo sulla schermata 4 (§6): con le altre righe sono quelli
+// che ci stanno in 800 pixel di altezza.
+constexpr size_t EVENTS_SHOWN_MAX = 8;
+
+// Lunghezza massima del codice unico incollato nella pagina (§4). Un codice
+// vero è lungo circa 150 caratteri.
+constexpr size_t CALENDAR_CODE_MAX_LEN = 300;
+
+// Cifre esadecimali della chiave dello script (§3.2).
+constexpr size_t CALENDAR_KEY_LEN = 32;
+
+// Guida per preparare lo script, mostrata nella pagina come testo da
+// ricopiare: il telefono collegato all'hotspot può non avere internet.
+constexpr const char* CALENDAR_GUIDE_URL =
+    "github.com/fgambardella/almanacco-eink-esp32-fw/tree/main/google-script";

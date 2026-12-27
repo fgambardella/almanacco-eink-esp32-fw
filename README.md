@@ -2,18 +2,18 @@
 
 **Almanacco** è un calendario da parete su carta elettronica (e-ink) per la famiglia, basato su ESP32.
 
-Questa è la versione **v0.3.1 "NTP nostro e risveglio dopo l'ora"**. A ogni accensione o reset la cornice:
+Questa è la versione **v0.4.0 "Eventi del giorno"**. A ogni accensione o reset la cornice:
 
 1. apre un **hotspot WiFi protetto** (`Almanacco-XXXX`) e mostra sul display come collegarsi;
 2. serve una **pagina di configurazione in italiano** (`http://192.168.4.1`), che di solito il telefono apre da solo;
 3. riceve nome e password della rete di casa, li **prova** e li salva solo se sono giusti;
-4. verifica la **connettività internet** in quattro passi misurati (associazione, indirizzo IP, DNS, HTTPS);
+4. verifica il collegamento (associazione, indirizzo IP, DNS) e poi chiede gli **eventi di oggi** al calendario Google, se è collegato; altrimenti fa la prova HTTPS;
 5. **sincronizza l'ora** con NTP (fuso italiano, ora legale compresa) e mostra l'esito con l'ora del prossimo aggiornamento;
-6. entra nel **ciclo orario**: deep sleep, risveglio **poco dopo ogni ora piena** (30 s), prova di connettività, sincronizzazione dell'ora, schermata di prova, di nuovo deep sleep. Ai risvegli il portale **non** si apre: per riconfigurare la cornice si preme RESET.
+6. entra nel **ciclo orario**: deep sleep, risveglio **poco dopo ogni ora piena** (30 s), collegamento alla rete, sincronizzazione dell'ora, richiesta degli eventi, schermata di prova con l'elenco, di nuovo deep sleep. Ai risvegli il portale **non** si apre: per riconfigurare la cornice si preme RESET.
 
-Rispetto alla v0.3.0, la v0.3.1 usa un **client NTP scritto nel progetto** (richiesta subito, niente ritardo casuale), tenta l'NTP **solo se il DNS è riuscito**, e **corregge il sonno con la deriva stimata** del timer, così la cornice si sveglia dopo l'ora piena e non un minuto prima. A ogni risveglio la seriale riporta i tempi della connessione, il **ritardo sull'ora piena** e la **deriva del timer del deep sleep**, base per la stima dei consumi. Calendario, meteo, lettere accentate sul display e batteria arriveranno nelle versioni successive.
+La v0.4 legge il calendario tramite uno **script Google** nell'account di chi usa la cornice: la guida per prepararlo è in [google-script/README.md](google-script/README.md). Il collegamento si fa incollando un **codice unico** nella pagina della cornice. Meteo, lettere accentate sul display e batteria arriveranno nelle versioni successive.
 
-Specifiche: [v0.3.1](docs/specs/almanacco-spec-fw-v0.3.1-ntp-puntualita.md) (questa versione), [v0.3](docs/specs/almanacco-spec-fw-v0.3-ora-risveglio.md), [v0.2](docs/specs/almanacco-spec-fw-v0.2-wifi.md), [v0.1](docs/specs/almanacco-spec-fw-v0.1-hello-world.md).
+Specifiche: [v0.4](docs/specs/almanacco-spec-fw-v0.4-eventi.md) (questa versione), [v0.3.1](docs/specs/almanacco-spec-fw-v0.3.1-ntp-puntualita.md), [v0.3](docs/specs/almanacco-spec-fw-v0.3-ora-risveglio.md), [v0.2](docs/specs/almanacco-spec-fw-v0.2-wifi.md), [v0.1](docs/specs/almanacco-spec-fw-v0.1-hello-world.md).
 
 ## Hardware
 
@@ -51,19 +51,20 @@ La driver board resta accesa **solo durante un refresh**: anche mentre l'hotspot
 
 Per compilare serve [PlatformIO](https://platformio.org/): l'estensione per VS Code oppure la riga di comando (`brew install platformio` su macOS).
 
-Versioni fissate in [platformio.ini](platformio.ini), invariate rispetto alla v0.1:
+Versioni fissate in [platformio.ini](platformio.ini); rispetto alla v0.1 si aggiunge solo ArduinoJson:
 
 | Componente | Versione | Motivo |
 | --- | --- | --- |
 | Piattaforma `platformio/espressif32` | 8.0.0 | È l'ultima versione stabile (non pre-release). È la prima versione ufficiale PlatformIO con il core Arduino-ESP32 3.x (3.3.12, basato su ESP-IDF 5.5). Le serie 6.x e 7.x restano sul core 2.0.17, che non riceve più aggiornamenti. |
 | GxEPD2 | 1.6.9 | Contiene il driver `GxEPD2_750_T7` per il pannello V2. |
 | Adafruit GFX Library | 1.13.0 | Fornisce testo e font usati da GxEPD2. |
+| ArduinoJson | 7.4.3 | Interpreta la risposta dello script (licenza MIT). Ultima stabile; contiene la correzione di sicurezza del 2 marzo 2026. |
 
-WiFi, hotspot, DNS, server web, impostazioni, HTTPS e NTP usano **solo le librerie incluse nel core** Arduino-ESP32 (`WiFi`, `DNSServer`, `WebServer`, `Preferences`, `NetworkClientSecure`), senza librerie esterne. La v0.2 compila solo con la piattaforma 8.0.0: il ripiego 7.1.3 della v0.1 non è più utilizzabile, perché il core 2.0.17 non ha `NetworkClientSecure` né l'opzione DHCP del captive portal.
+WiFi, hotspot, DNS, server web, impostazioni, HTTPS e NTP usano **solo le librerie incluse nel core** Arduino-ESP32 (`WiFi`, `DNSServer`, `WebServer`, `Preferences`, `NetworkClientSecure`), senza librerie esterne; ArduinoJson serve solo a leggere la risposta dello script. Il progetto compila solo con la piattaforma 8.0.0: il ripiego 7.1.3 della v0.1 non è più utilizzabile, perché il core 2.0.17 non ha `NetworkClientSecure` né l'opzione DHCP del captive portal.
 
-### Certificati per la prova HTTPS
+### Certificati HTTPS
 
-La prova HTTPS verifica il certificato di `www.google.com` con il **bundle di certificati radice incluso nel core** (ESP-IDF `CONFIG_MBEDTLS_CERTIFICATE_BUNDLE`, elenco completo di Mozilla, attivato da `useBuiltinCACertBundle()`). Non c'è nessun certificato scritto nel codice, quindi nessuna scadenza da seguire qui: il bundle si aggiorna insieme alla piattaforma. La verifica del certificato non viene mai disattivata.
+Ogni connessione HTTPS (richiesta degli eventi e prova senza calendario) verifica il certificato di Google con il **bundle di certificati radice incluso nel core** (ESP-IDF `CONFIG_MBEDTLS_CERTIFICATE_BUNDLE`, elenco completo di Mozilla, attivato da `useBuiltinCACertBundle()`). Non c'è nessun certificato scritto nel codice, quindi nessuna scadenza da seguire qui: il bundle si aggiorna insieme alla piattaforma. La verifica del certificato non viene mai disattivata.
 
 ### Spazio in flash e tabella delle partizioni
 
@@ -77,7 +78,7 @@ La flash da 4 MB è divisa in zone dalla **tabella delle partizioni**. Dalla v0.
 | `spiffs` | 128 KB | File system, oggi non usato |
 | `coredump` | 64 KB | Diagnostica dopo un crash |
 
-La tabella predefinita della LOLIN D32 aveva zone firmware da 1,25 MB, che il firmware v0.2 riempiva al 99,9%. Con `min_spiffs.csv` la v0.2 occupava 1 309 392 byte su 1 966 080 (66,6%); la v0.3 1 353 969 byte (68,9%); la v0.3.1 occupa **1 362 129 byte (69,3%)**: restano circa 590 KB. Gli 8 KB in più sono il client NTP del progetto (circa 5 KB) e le funzioni socket UDP di lwIP che usa (circa 3 KB); il client SNTP del core non viene più collegato. Si è scelta questa invece di `huge_app.csv` (3 MB, ma una zona sola e niente OTA) per tenere aperto l'aggiornamento della cornice senza cavo: Almanacco non avrà un server proprio, quindi gli aggiornamenti arriveranno dalle release su GitHub, via USB e in futuro scaricati dalla cornice stessa.
+La tabella predefinita della LOLIN D32 aveva zone firmware da 1,25 MB, che il firmware v0.2 riempiva al 99,9%. Con `min_spiffs.csv` la v0.2 occupava 1 309 392 byte su 1 966 080 (66,6%); la v0.3 1 353 969 byte (68,9%); la v0.3.1 1 362 129 byte (69,3%); la v0.4 occupa **1 437 257 byte (73,1%)**: restano circa 520 KB. Si è scelta questa invece di `huge_app.csv` (3 MB, ma una zona sola e niente OTA) per tenere aperto l'aggiornamento della cornice senza cavo: Almanacco non avrà un server proprio, quindi gli aggiornamenti arriveranno dalle release su GitHub, via USB e in futuro scaricati dalla cornice stessa.
 
 **Cambiando tabella delle partizioni bisogna cancellare la flash** prima di caricare il firmware (`pio run -t erase`, poi `pio run -t upload`): le impostazioni salvate si perdono e la password dell'hotspot viene rigenerata.
 
@@ -103,7 +104,7 @@ pio run -e lolin_d32_fast -t erase                   # cancella TUTTA la flash, 
 
 Il filtro `time` mette l'orario del computer davanti a ogni riga, `log2file` salva tutto in un file `logs/device-monitor-AAMMGG-HHMMSS.log` nella cartella del progetto (escluso da git): serve per copiare le righe nel registro del collaudo.
 
-Non alzare il livello di log del core a 5 (`CORE_DEBUG_LEVEL=5`, "verbose"): la libreria WebServer stamperebbe in seriale il corpo delle richieste, cioè anche la password della rete di casa. Il codice rifiuta di compilare in quel caso.
+Non alzare il livello di log del core a 5 (`CORE_DEBUG_LEVEL=5`, "verbose"): la libreria WebServer stamperebbe in seriale il corpo delle richieste, cioè anche la password della rete di casa e il codice del calendario. Il codice rifiuta di compilare in quel caso.
 
 ## Come funziona
 
@@ -129,9 +130,43 @@ Non alzare il livello di log del core a 5 (`CORE_DEBUG_LEVEL=5`, "verbose"): la 
 | 1. Associazione | Collegamento alla rete WiFi | 20 s (insieme al passo 2) |
 | 2. Indirizzo IP | Indirizzo dal router (DHCP) | |
 | 3. DNS | Risoluzione di `www.google.com` | 5 s |
-| 4. HTTPS | `GET https://www.google.com/generate_204`, con verifica del certificato, risposta attesa 204 | 10 s |
+| 4a. Eventi, se il calendario è collegato | Richiesta degli eventi di oggi (vedi "Calendario") | 20 s |
+| 4b. HTTPS, se non è collegato | `GET https://www.google.com/generate_204`, con verifica del certificato, risposta attesa 204 | 10 s |
 
 Le credenziali si salvano solo se riescono i passi 1 e 2. Se fallisce il passo 3 o 4 vengono salvate comunque (nome e password erano giusti) e la pagina spiega che il problema è del router o della linea. Dopo un esito riuscito la pagina lo mostra per 10 s, poi l'hotspot si spegne.
+
+## Calendario
+
+### Codice unico
+
+`<URL dello script che finisce con /exec>#<chiave>`, stampato dalla funzione `configura` dello script. Si incolla nella sezione "Calendario" della pagina. È facoltativo; lasciando vuoto il campo il collegamento salvato resta com'è, e per cambiare solo il codice basta lasciare vuoto anche il nome della rete. La pagina sa solo se il calendario è collegato: codice, URL e chiave salvati non le arrivano mai.
+
+La cornice controlla il formato prima di provare la rete, poi prova il codice con una vera richiesta:
+
+| Esito della prova | Il codice si salva? | Hotspot |
+| --- | --- | --- |
+| Riuscita | Sì | Si spegne dopo 10 s |
+| Rete, tempo scaduto, HTTP 429 o 5xx, errore interno dello script | Sì, con avviso | Si spegne dopo 10 s |
+| Chiave errata, accesso negato, HTTP 404, risposta non valida | No, resta quello precedente | **Resta aperto** per correggerlo, entro i soliti limiti |
+
+Lo stesso vale per lo spegnimento quando si prova il codice **già salvato** (campo lasciato vuoto): se Google lo rifiuta l'hotspot resta aperto, se il problema è passeggero si spegne dopo 10 s. Il codice salvato non si cancella.
+
+### Richiesta
+
+1. `POST` a `script.google.com`, con la chiave nel corpo e mai nell'indirizzo.
+2. Google risponde con un reindirizzamento, seguito a mano **una volta sola** e solo verso `https://script.googleusercontent.com`, senza la chiave. La prima connessione si chiude prima di aprire la seconda.
+3. Tempo massimo complessivo 20 s, corpo massimo 16 KB, nessun nuovo tentativo.
+4. Ogni campo si controlla: un solo evento malformato rende non valida tutta la risposta.
+
+La data chiesta è quella dell'**ora piena di riferimento**, non quella dell'orologio. Errori possibili: `connessione`, `tempo scaduto`, `accesso negato`, `chiave errata`, `HTTP <codice>`, `risposta non valida`, `data diversa`, `errore dello script`.
+
+### Sul display
+
+- Al massimo 8 eventi, poi `... e altri N`. Quelli già finiti all'ora piena di riferimento non si mostrano; in seriale compaiono tutti, con `(concluso)`.
+- Fino alla v0.6 ogni carattere non ASCII diventa un `?`. In seriale i titoli sono in UTF-8.
+- Dopo un errore: `Eventi non disponibili`, l'ultimo aggiornamento riuscito con la sua data e il motivo dell'errore. Mai un elenco vecchio.
+
+Con il calendario collegato, "Aggiornato alle" e il contatore dei falliti riguardano gli **eventi**; senza calendario, la sincronizzazione dell'ora come nella v0.3.
 
 ## Ora e ciclo
 
@@ -151,7 +186,7 @@ La seriale stampa all'avvio `Causa dell'avvio`, `Causa del risveglio` e `Memoria
 - **Server**: `it.pool.ntp.org`, riserva `time.google.com`. Una sola richiesta per server, inviata subito: nome, richiesta SNTPv4 di 48 byte alla porta 123, attesa della risposta per al massimo **2 s**. Il server di riserva si interroga una volta sola, se il nome del principale non si risolve o la risposta non arriva o non è valida. **Tetto complessivo 5 s.** I server NTP proposti dal router (DHCP) non si usano.
 - **Risposta valida** solo se: arriva dal server interrogato e dalla porta 123, è lunga almeno 48 byte, è in modalità server con versione 3 o 4, non dice "orologio non sincronizzato", ha strato tra 1 e 15, il timestamp di origine coincide con quello inviato e il timestamp di trasmissione non è zero. Lo strato 0 è un "kiss-o'-death": la seriale ne stampa il codice (`RATE`, `DENY`...).
 - **Ora**: timestamp di trasmissione del server più metà dell'andata e ritorno misurata con il timer monotono `esp_timer`, impostata con `settimeofday()`. Precisione di qualche centesimo di secondo. La conversione segue la regola delle ere della RFC: resta giusta anche dopo il 7 febbraio 2036.
-- **NTP solo se il DNS è riuscito** (passo 3 della prova di connettività), anche se poi è fallito l'HTTPS. Se il DNS è fallito la seriale stampa `NTP non tentato (DNS fallito)` e la cornice tiene l'ora interna.
+- **NTP solo se il DNS è riuscito** (passo 3 della prova di connettività). Se il DNS è fallito la seriale stampa `NTP non tentato (DNS fallito)` e la cornice tiene l'ora interna.
 - **Sincronizzazione riuscita** solo se in quella veglia arriva una risposta NTP valida.
 
 ### Calcolo del prossimo risveglio
@@ -164,7 +199,7 @@ La seriale stampa all'avvio `Causa dell'avvio`, `Causa del risveglio` e `Memoria
 | Sonno se l'ora non è mai stata sincronizzata | 60 min | 2 min |
 | **Margine dopo il multiplo** | **30 s** | **2 s** |
 
-- Ogni veglia ha un'**ora piena di riferimento**: quella per cui era programmato il risveglio. Si salva in memoria RTC; dalla v0.4 darà la data per cui chiedere gli eventi.
+- Ogni veglia ha un'**ora piena di riferimento**: quella per cui era programmato il risveglio. Si salva in memoria RTC e dà la data per cui chiedere gli eventi.
 - L'ora piena si calcola con le regole della v0.3: una veglia fino alla tolleranza **prima** di un multiplo vale come aggiornamento di quel multiplo (alle 06:57:30 il prossimo riferimento sono le 08:00); sotto il sonno minimo si salta al multiplo successivo.
 - Il risveglio si programma all'ora piena **più il margine**: dopo l'aggiornamento delle 07:00 il prossimo risveglio è alle 08:00:30.
 - L'allineamento usa le ore piene UTC, che per il fuso italiano coincidono con quelle locali: nei giorni del cambio d'ora il sonno dura quanto serve ad arrivare alla prossima ora piena reale (01:30 CET → 03:00:30 CEST).
@@ -182,13 +217,14 @@ La seriale stampa all'avvio `Causa dell'avvio`, `Causa del risveglio` e `Memoria
 ### A ogni risveglio
 
 1. Ora reale stimata.
-2. Prova di connettività completa (i quattro passi della v0.2, HTTPS compreso).
-3. NTP se il DNS è riuscito, anche se l'HTTPS è fallito.
-4. WiFi spento **prima** del refresh del display.
-5. Ritardo sull'ora piena, deriva misurata e deriva stimata, se l'ora è arrivata.
-6. Controllo dopo l'NTP: se è ancora prima dell'ora piena, breve sonno senza aggiornamento (fine della veglia).
-7. Schermata "Prova del ciclo orario": ora e data dell'ultimo aggiornamento **riuscito** (l'ora vera della sincronizzazione, senza arrotondamenti), risvegli e falliti, esito e durata dell'ultima connessione, eventuale `Ultimo tentativo HH:MM: errore (<passo>)`, `Deriva stimata`, `Risvegli anticipati` (corretti con un breve sonno), prossimo aggiornamento.
-8. Deep sleep fino all'ora piena successiva più il margine, con la durata corretta; PWR bloccato basso.
+2. Associazione, indirizzo IP e DNS. La prova `generate_204` non si fa più nel ciclo.
+3. NTP se il DNS è riuscito.
+4. Controllo dopo l'NTP: se è ancora prima dell'ora piena, radio spenta subito e breve sonno, senza eventi né refresh.
+5. Richiesta degli eventi, se il calendario è collegato e il DNS è riuscito, anche se l'NTP è fallito.
+6. WiFi spento **prima** del refresh del display.
+7. Ritardo sull'ora piena, deriva misurata e deriva stimata, se l'ora è arrivata.
+8. Schermata "Prova degli eventi": ultimo aggiornamento riuscito, eventi, risvegli e falliti, radio accesa, deriva stimata, prossimo aggiornamento.
+9. Deep sleep fino all'ora piena successiva più il margine, con la durata corretta; PWR bloccato basso.
 
 In caso di errore non si riprova nella stessa veglia: la cornice tiene l'ora interna e dorme fino al prossimo aggiornamento.
 
@@ -197,64 +233,35 @@ In caso di errore non si riprova nella stessa veglia: la cornice tiene l'ora int
 - **NTP**: una riga per tentativo e una finale, per esempio `NTP: it.pool.ntp.org -> 193.204.114.233, strato 2, andata e ritorno 48 ms` e `NTP: OK, 112 ms, ora locale 14/12/2026 10:24:30 CET`. In caso di errore il motivo: `nome non risolto`, `nessuna risposta entro 2000 ms`, `risposta scartata (<motivo>)`, `kiss-o'-death <codice>`.
 - **Deriva**: scarto tra ora interna e ora NTP (positivo se l'ora interna era avanti), diviso per i secondi di sonno programmati dall'ultima sincronizzazione riuscita, come nella v0.3. Esempio: `Deriva: ora interna avanti di 1,4 s su 112 s di sonno (+1,25 %)`, seguito da `Deriva stimata: +1,27 % (era +1,28 %, misura +1,25 %)`.
 - **Puntualità e ritardo sull'ora**: istante reale del risveglio (ora NTP meno il tempo dall'avvio del chip) confrontato con quello previsto e con l'ora piena di riferimento: `Ritardo sull'ora piena delle 10:24: +1,8 s`. Può essere negativo senza danni: conta che la cornice cominci a lavorare dopo l'ora piena, cosa che verifica il controllo dopo l'NTP.
-- **Riga riassuntiva**: `Risveglio 12 (falliti 1, anticipati 2): NTP OK 112 ms, radio accesa 4,6 s, ritardo sull'ora +1,8 s, deriva stimata +1,27 %; prossimo alle 10:26:02 (sonno 119,5 s programmati)`; in caso di errore inizia con `esito errore (<passo>)`. Il sonno indicato è calcolato prima del refresh; la riga `Deep sleep per ... s reali, ... s programmati` riporta quello effettivo.
-- **Statistiche** (numero di misure, minimo, media, massimo) per i quattro passi, NTP, radio accesa, deriva e ritardo sull'ora, più anticipi corretti con un breve sonno, anticipi non corretti e deriva stimata, tenute in memoria RTC: blocco completo ogni 6 risvegli. Si azzerano con RESET.
+- **Eventi**: `Eventi: script <a> ms, risposta <b> ms, totale <c> ms, <n> byte, memoria libera minima <m> KB`, poi esito ed elenco. "Script" va dalla connessione al reindirizzamento, "risposta" è la seconda connessione. La memoria è il minimo dall'avvio. Chiave, codice, URL e indirizzo monouso non compaiono mai.
+- **Riga riassuntiva**: `Risveglio 12 (falliti 1, anticipati 2): NTP OK 112 ms, eventi OK (3) 4210 ms, radio accesa 4,6 s, ritardo sull'ora +1,8 s, deriva stimata +1,27 %; prossimo alle 10:26:02 (sonno 119,5 s programmati)`; in caso di errore inizia con `esito errore (<passo>)`. Il sonno indicato è calcolato prima del refresh; la riga `Deep sleep per ... s reali, ... s programmati` riporta quello effettivo.
+- **Statistiche** (numero di misure, minimo, media, massimo) per associazione, IP, DNS, NTP, eventi (script, risposta, totale), radio accesa, deriva e ritardo sull'ora, più anticipi corretti con un breve sonno, anticipi non corretti e deriva stimata, tenute in memoria RTC: blocco completo ogni 6 risvegli. Si azzerano con RESET.
 
 ## Procedura di prova al banco
 
-La procedura della v0.3.1 è nel §10 della [specifica](docs/specs/almanacco-spec-fw-v0.3.1-ntp-puntualita.md), solo con l'ambiente `lolin_d32_fast`. In breve:
+La procedura della v0.4 è nel §10 della [specifica](docs/specs/almanacco-spec-fw-v0.4-eventi.md), con l'ambiente `lolin_d32_fast` e un calendario Google dedicato. In breve:
 
-1. Cablaggio invariato; batteria scollegata; D32 via USB.
-2. Caricamento **senza erase** (la rete salvata resta): `pio run -e lolin_d32_fast -t upload`.
-3. `pio device monitor --filter time --filter log2file`.
-4. Premi RESET con il monitor aperto (verifiche automatiche nel registro), lascia scadere il portale, poi esegui i casi del §9 della specifica nell'ordine 1, 4, 2, 3, 5, 6, 7, 8, 9. Il caso 4 ora controlla che **non** compaia nessun breve sonno (specifica rivista il 20/12/2026, §5.4).
+1. Prepara lo script con [google-script/README.md](google-script/README.md); esegui `configura`, `verifica` e `provaOggi`.
+2. Cablaggio invariato; batteria scollegata; D32 via USB.
+3. Caricamento **senza erase** (rete e password dell'hotspot restano): `pio run -e lolin_d32_fast -t upload`.
+4. `pio device monitor --filter time --filter log2file`, poi RESET.
+5. Casi del §9 della specifica nell'ordine 1, 2, 3, 4, 5, 8, 6, 7, 9, 10, 11.
 
-Il 20/12/2026 è stato eseguito un **collaudo minimo**, con le sole funzioni nuove della v0.3.1: casi 1, 2, 3, 4, 8 e 9 OK, caso 7 OK in forma ridotta. I casi 5, 6 e 7 completo sono rinviati al collaudo finale prima della 1.0. Esiti e misure sono nel §12 della specifica.
-
-Seriale attesa all'avvio dal portale con `lolin_d32_fast` (estratto):
+All'avvio dal portale la seriale deve finire le verifiche con `Verifiche: 125 OK, 0 ERRORE`. A ogni risveglio (numeri di esempio):
 
 ```
-Almanacco firmware v0.3.1 ora-risveglio
+Calendario: collegato
 ...
-Causa dell'avvio: accensione o tasto RESET (codice 1)
-Causa del risveglio: nessuna (non da deep sleep) (codice 0)
-Memoria RTC: non valida (stato azzerato)
-Verifiche automatiche (par. 7 della specifica v0.3.1)
-Verifica ora legale: UTC 1806195599 -> 28/03/2027 01:59:59 CET, atteso 28/03/2027 01:59:59 CET: OK
-...
-Verifiche: 44 OK, 0 ERRORE
-...
-NTP: it.pool.ntp.org -> 193.204.114.233, strato 2, andata e ritorno 48 ms
-NTP: OK, 61 ms, ora locale 14/12/2026 10:01:17 CET
+Eventi: richiesta per il 2026-12-28
 WiFi spento
-Ingresso nel ciclo: Prossimo aggiornamento: 10:04
-Display: schermata "Esito"
-...
-Deep sleep per 161,4 s reali, 161,4 s programmati: risveglio dal timer alle 10:04:02
+Eventi: script 2900 ms, risposta 1100 ms, totale 4000 ms, 214 byte, memoria libera minima 96 KB
+Eventi: OK, 3 su 3, calendari ignorati 0
+  tutto il giorno  Compleanno di Niccolò
+  ...-11:00        Trasferta (concluso)
+  15:30-16:15      Dentista
 ```
 
-A ogni risveglio:
-
-```
-Causa del risveglio: timer del deep sleep (codice 4)
-Memoria RTC: valida
-Risveglio 1 dal timer: ora interna 10:04:04,4; risveglio alle 10:04:02,1 (ora reale stimata), previsto alle 10:04:02,0 per le 10:04 (addormentata alle 10:01:20,6)
-Prova di connettivita' sulla rete: <nome>
-...
-NTP: it.pool.ntp.org -> 193.204.114.233, strato 2, andata e ritorno 45 ms
-NTP: OK, 58 ms, ora locale 14/12/2026 10:04:09 CET
-WiFi spento
-Puntualita': risveglio alle 10:04:00,2 (ora NTP, circa), previsto alle 10:04:02,0: 1,8 s in anticipo
-Ritardo sull'ora piena delle 10:04: +0,2 s
-Deriva: ora interna avanti di 1,9 s su 161 s di sonno (+1,19 %)
-Deriva stimata: +1,19 % (prima misura)
-Risveglio 1 (falliti 0, anticipati 0): NTP OK 58 ms, radio accesa 4,6 s, ritardo sull'ora +0,2 s, deriva stimata +1,19 %; prossimo alle 10:06:02 (sonno 114,7 s programmati)
-Display: schermata "Prova del ciclo orario"
-...
-Deep sleep per 111,4 s reali, 112,7 s programmati: risveglio dal timer alle 10:06:02
-```
-
-I numeri sono di esempio.
+I collaudi delle versioni precedenti sono nelle rispettive specifiche.
 
 ## Procedura di prova al banco della v0.2
 
@@ -352,6 +359,10 @@ Quando il display è bianco, **stacca l'USB e riponi il pannello**.
 
 ## Limiti noti
 
+- **v0.4 collaudata al banco il 27/12/2026** con il ciclo di 2 minuti: esiti e misure nel §12 della specifica. Non provati una giornata con 20 eventi e, sulla scheda, lo scorrimento della pagina fino all'esito, aggiunto dopo.
+- **La chiave è l'unica protezione degli eventi**, ed è in chiaro nella flash come la password del WiFi. In caso di dubbio si esegue `nuovaChiave`.
+- **Radio accesa più a lungo** rispetto alla v0.3.1: due connessioni HTTPS e l'esecuzione dello script. Al banco 7,0-9,7 s, contro 3,3-3,9 s.
+- **Dopo un errore gli eventi precedenti non si conservano.**
 - **Password della rete in chiaro nella flash** (limite accettato nel prototipo, §10 della specifica). Chi ha la scheda in mano può leggerla.
 - Il collegamento alla rete di casa sposta l'hotspot sul canale del router: il telefono può staccarsi per un momento.
 - **Ciclo reale a 60 minuti non collaudato**: solo la prova rapida a 2 minuti; la logica oraria è coperta dalle verifiche automatiche. Da osservare nel rodaggio a batteria: ritardo sull'ora intorno ai 30 s, deriva stimata stabile, nessun `anticipo non corretto`, breve sonno dopo l'NTP al primo risveglio dopo il portale se l'anticipo supera i 38 s circa.
@@ -367,7 +378,7 @@ Copyright (C) 2026 Flavio Gambardella.
 
 Questo firmware è software libero, distribuito sotto la **GNU General Public License, versione 3 o (a tua scelta) qualsiasi versione successiva** (GPL-3.0-or-later). Il testo integrale della GPL v3 è nel file [LICENSE](LICENSE).
 
-Il motivo è che il firmware usa GxEPD2, distribuita sotto GPL-3.0. Adafruit GFX (BSD) e il core Arduino-ESP32 (LGPL-2.1 e Apache-2.0) sono compatibili.
+Il motivo è che il firmware usa GxEPD2, distribuita sotto GPL-3.0. Adafruit GFX (BSD), ArduinoJson (MIT) e il core Arduino-ESP32 (LGPL-2.1 e Apache-2.0) sono compatibili.
 
 La licenza copre il codice, **non** i nomi "Almanacco" e "La Bottega Gambardella" né il logo.
 

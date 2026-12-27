@@ -18,11 +18,18 @@ struct Settings {
   String wifiSsid;  // nome della rete di casa (fino a 32 byte, anche non ASCII)
   String wifiPass;  // password della rete di casa: non va MAI stampata né inviata alla pagina
   String apPass;    // password dell'hotspot della cornice
+  // Collegamento al calendario (v0.4): presenti entrambi o nessuno. Come la
+  // password, non vanno MAI stampati né inviati alla pagina.
+  String calUrl;  // URL dello script, senza # e chiave
+  String calKey;  // chiave dello script
 
   bool hasWifi() const { return wifiSsid.length() > 0; }
+  bool hasCalendar() const { return calUrl.length() > 0 && calKey.length() > 0; }
 };
 
-// Legge le impostazioni. I campi mancanti restano stringhe vuote.
+// Legge le impostazioni. I campi mancanti restano stringhe vuote. Un
+// collegamento al calendario incompleto o rovinato vale come assente e si
+// segnala in seriale.
 Settings load();
 
 // Salva nome e password della rete di casa (da chiamare solo dopo che la
@@ -31,5 +38,11 @@ bool saveWifi(const String& ssid, const String& pass);
 
 // Salva la password dell'hotspot.
 bool saveApPass(const String& apPass);
+
+// Salva il collegamento al calendario (URL e chiave già controllati).
+bool saveCalendar(const String& url, const String& key);
+
+// Rimuove il collegamento al calendario.
+bool clearCalendar();
 
 }  // namespace settings

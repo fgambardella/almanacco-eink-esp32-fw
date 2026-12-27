@@ -316,7 +316,7 @@ void printSummary(const Result& r) {
   if (r.failedStep == Step::kNone || r.failedStep >= Step::kDns) {
     Serial.printf(", DNS %lu ms", static_cast<unsigned long>(r.dnsMs));
   }
-  if (r.failedStep == Step::kNone || r.failedStep >= Step::kHttps) {
+  if (r.httpsTried) {
     Serial.printf(", HTTPS %lu ms", static_cast<unsigned long>(r.httpsMs));
   }
   Serial.printf(", totale %lu ms)\n", static_cast<unsigned long>(r.totalMs));
@@ -370,7 +370,7 @@ bool resolveName(const char* host, uint32_t timeoutMs, bool clearCache, uint32_t
   return true;
 }
 
-Result run(const char* ssid, const char* pass, StepCallback onStep) {
+Result run(const char* ssid, const char* pass, Step lastStep, StepCallback onStep) {
   Result r;
   // Il nome della rete si può stampare; la password mai.
   Serial.printf("Prova di connettivita' sulla rete: %s\n", ssid);
@@ -382,8 +382,9 @@ Result run(const char* ssid, const char* pass, StepCallback onStep) {
     notify(onStep, Step::kDns);
     ok = runDnsStep(r);
   }
-  if (ok) {
+  if (ok && lastStep == Step::kHttps) {
     notify(onStep, Step::kHttps);
+    r.httpsTried = true;
     ok = runHttpsStep(r);
   }
   r.ok = ok;

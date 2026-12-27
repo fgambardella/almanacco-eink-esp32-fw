@@ -12,7 +12,9 @@
 // - i nomi delle reti arrivano da chiunque abbia un router nei paraggi:
 //   si inseriscono SEMPRE con textContent, mai come HTML;
 // - la password salvata non arriva mai alla pagina: per riusare la rete
-//   salvata la pagina chiede alla cornice di usarla ("saved=1").
+//   salvata la pagina chiede alla cornice di usarla ("saved=1");
+// - lo stesso vale per il codice del calendario: la pagina sa solo se è
+//   collegato, mai con quale indirizzo o chiave.
 //
 // Durate e intervalli arrivano da /api/state, quindi restano definiti solo
 // in board_pins.h.
@@ -35,8 +37,11 @@ constexpr const char kHtml[] = R"rawliteral(<!DOCTYPE html>
     --ok:#7fd198; --err:#ff9a90; --box:#1f1f1f; }
 }
 * { box-sizing: border-box; }
+[hidden] { display:none !important; }
 body { margin:0; padding:16px; font:17px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color:var(--fg); background:var(--bg); }
+ol { margin:.4rem 0; padding-left:1.4rem; }
+.mono { font-family:ui-monospace, Menlo, Consolas, monospace; overflow-wrap:anywhere; }
 main { max-width:32rem; margin:0 auto; }
 h1 { font-size:1.6rem; margin:.2rem 0 1rem; }
 h2 { font-size:1.1rem; margin:1.4rem 0 .5rem; }
@@ -74,7 +79,8 @@ footer { margin-top:1.5rem; }
 
 <section id="saved" class="box" hidden>
   <p>Rete salvata: <strong id="saved-name"></strong></p>
-  <p class="muted">Puoi lasciarla così, oppure sceglierne un'altra qui sotto.</p>
+  <p class="muted">Puoi lasciarla così, oppure sceglierne un'altra qui sotto. Per cambiare solo il
+    calendario non serve riscrivere la password: lascia vuoto il nome della rete.</p>
   <p><button type="button" id="keep" class="secondary">Mantieni questa rete</button></p>
 </section>
 
@@ -92,6 +98,21 @@ footer { margin-top:1.5rem; }
   <input type="password" id="pass" name="pass" autocapitalize="none" autocorrect="off" spellcheck="false">
   <label class="check"><input type="checkbox" id="show"> Mostra la password</label>
   <p class="muted">Lascia vuoto solo per le reti aperte, senza password.</p>
+
+  <h2>Calendario</h2>
+  <p id="cal-state"></p>
+  <label for="code">Codice di collegamento</label>
+  <input type="text" id="code" name="code" autocapitalize="none" autocorrect="off" spellcheck="false">
+  <p id="code-hint" class="muted">Facoltativo: se lo lasci vuoto, il collegamento resta com'è.</p>
+  <label class="check" id="unlink-row" hidden><input type="checkbox" id="unlink"> Rimuovi il collegamento al calendario</label>
+  <p class="muted">Il codice si prepara prima, dal computer:</p>
+  <ol class="muted">
+    <li>crea lo script di Almanacco nel tuo account Google;</li>
+    <li>pubblicalo come app web;</li>
+    <li>esegui la funzione <span class="mono">configura</span>;</li>
+    <li>copia qui tutto il codice stampato nel registro.</li>
+  </ol>
+  <p class="muted">Guida completa, da aprire quando hai internet:<br><span id="guide" class="mono"></span></p>
   <p><button type="submit" id="save">Salva e collega</button></p>
 </form>
 
@@ -105,7 +126,7 @@ footer { margin-top:1.5rem; }
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const STEP_NAMES = { 1: "associazione alla rete", 2: "indirizzo IP", 3: "DNS", 4: "connessione sicura (HTTPS)" };
+const STEP_NAMES = { 1: "associazione alla rete", 2: "indirizzo IP", 3: "DNS", 4: "connessione a Google" };
 
 let cfg = null;            // ultimo /api/state ricevuto
 let lastContact = 0;       // istante dell'ultima risposta della cornice (orologio del browser)
@@ -158,6 +179,18 @@ function updateCountdown() {
   }
 }
 
+// Il riquadro dell'esito è in fondo alla pagina, ma "Mantieni questa rete" è
+// in cima: senza scorrere fin lì, chi preme quel pulsante non vedrebbe né
+// l'attesa né l'errore. Si scorre solo quando il messaggio cambia, non a ogni
+// aggiornamento dello stato, così chi sta leggendo altrove non viene spostato.
+let shownTitle = "";
+function revealStatus(title) {
+  if (title === shownTitle) return;
+  shownTitle = title;
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  $("status").scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "center" });
+}
+
 function setStatus(kind, title, lines) {
   const box = $("status");
   box.className = "box " + (kind || "");
@@ -171,11 +204,12 @@ function setStatus(kind, title, lines) {
     p.textContent = line;
     box.appendChild(p);
   }
+  revealStatus(title);
 }
 
 function setBusy(busy) {
   checking = busy;
-  for (const id of ["ssid", "pass", "save", "keep", "rescan"]) $(id).disabled = busy;
+  for (const id of ["ssid", "pass", "save", "keep", "rescan", "code", "unlink"]) $(id).disabled = busy;
   for (const b of document.querySelectorAll("#nets button")) b.disabled = busy;
 }
 
@@ -189,6 +223,10 @@ function showSaved() {
   const has = cfg.saved !== null;
   $("saved").hidden = !has;
   if (has) $("saved-name").textContent = cfg.saved;
+  $("cal-state").textContent = cfg.linked ? "Calendario collegato" : "Calendario non collegato";
+  $("unlink-row").hidden = !cfg.linked;
+  if (!cfg.linked) $("unlink").checked = false;
+  $("guide").textContent = cfg.guide;
 }
 
 // --- Elenco delle reti -----------------------------------------------------
@@ -247,8 +285,53 @@ function times(c) {
   if (c.ip_ms) parts.push("IP " + c.ip_ms + " ms");
   if (c.dns_ms) parts.push("DNS " + c.dns_ms + " ms");
   if (c.https_ms) parts.push("HTTPS " + c.https_ms + " ms");
-  parts.push("totale " + c.total_ms + " ms");
+  if (c.calendar.tried) parts.push("eventi " + c.calendar.ms + " ms");
+  parts.push("totale " + (c.total_ms + c.calendar.ms) + " ms");
   return "Tempi: " + parts.join(", ") + ".";
+}
+
+// Perché gli eventi non sono arrivati, in italiano chiaro.
+function calendarError(cal) {
+  switch (cal.error) {
+    case "connection": return "La connessione sicura a Google non è riuscita.";
+    case "timeout": return "Google non ha risposto in tempo.";
+    case "access": return "Google chiede di accedere: pubblica lo script con accesso \"Chiunque\".";
+    case "key": return "La chiave non è quella giusta. Esegui di nuovo configura e copia tutto il codice.";
+    case "http":
+      if (cal.http_status === 404) return "Google non trova lo script (HTTP 404): il codice è incompleto oppure la pubblicazione è stata eliminata.";
+      return "Google ha risposto con un errore (HTTP " + cal.http_status + ").";
+    case "internal": return "Lo script ha avuto un errore. Guarda le esecuzioni nell'editor di Google.";
+    case "script": return "Lo script non ha accettato la richiesta: controlla di avere l'ultima versione.";
+    default: return "La risposta non è valida: controlla che lo script sia pubblicato correttamente.";
+  }
+}
+
+// Esito del calendario: { ok, title, lines }.
+function calendarResult(cal, closing) {
+  const rejected = "Il codice non è stato salvato" + (cfg.linked ? ": resta il collegamento precedente." : ".") +
+    " Correggilo e riprova.";
+  if (cal.outcome === "save_failed") {
+    return { ok: false, title: "Rete salvata, calendario no.",
+      lines: ["La cornice non è riuscita a scrivere nella sua memoria. Riprova."] };
+  }
+  if (cal.outcome === "rejected") {
+    return { ok: false, title: "Rete salvata, calendario non collegato.", lines: [calendarError(cal), rejected] };
+  }
+  if (!cal.linked) {
+    return { ok: true, title: "Fatto! Rete salvata e internet funziona.",
+      lines: [cal.outcome === "removed" ? "Collegamento al calendario rimosso." : "Calendario non collegato."] };
+  }
+  if (cal.error === "none") {
+    const lines = ["Calendario collegato. Eventi di oggi: " + cal.total + "."];
+    if (cal.ignored > 0) lines.push("Attenzione: calendari non letti: " + cal.ignored + ".");
+    return { ok: true, title: "Fatto! Rete salvata.", lines: lines };
+  }
+  const lines = [calendarError(cal)];
+  lines.push(cal.outcome === "saved" ?
+    "Il codice è stato salvato lo stesso, perché può essere giusto: la cornice riproverà da sola." :
+    closing ? "Il collegamento salvato non è cambiato: la cornice riproverà da sola." :
+    "Il codice salvato non funziona più: incolla quello nuovo in \"Codice di collegamento\" e premi \"Salva e collega\".");
+  return { ok: false, title: "Rete salvata, ma gli eventi non sono arrivati.", lines: lines };
 }
 
 function showCheck(c) {
@@ -262,9 +345,11 @@ function showCheck(c) {
   const ssid = c.ssid;
   const nothingSaved = "Niente è stato salvato" + (cfg.saved !== null ? ": resta la rete " + cfg.saved + "." : ".");
   switch (c.error) {
-    case "none":
-      setStatus("ok", "Fatto! Rete salvata e internet funziona.", ["Rete: " + ssid + ".", times(c)]);
+    case "none": {
+      const res = calendarResult(c.calendar, c.closing);
+      setStatus(res.ok ? "ok" : "err", res.title, res.lines.concat(["Rete: " + ssid + ".", times(c)]));
       break;
+    }
     case "save_failed":
       setStatus("err", "Rete non salvata.", [
         "Nome e password sono giusti, ma la cornice non è riuscita a scriverli nella sua memoria. Riprova."]);
@@ -293,7 +378,9 @@ function showCheck(c) {
     case "dns":
       setStatus("err", "Rete salvata, ma internet non risponde.", [
         "Nome e password sono giusti, quindi la rete è stata salvata. Però il nome www.google.com " +
-        "non è stato risolto (DNS): controlla che il router sia collegato a internet.", times(c)]);
+        "non è stato risolto (DNS): controlla che il router sia collegato a internet."].concat(
+        c.calendar.outcome === "saved" ? ["Il codice del calendario è stato salvato, ma non è stato provato."] : [],
+        [times(c)]));
       break;
     case "tls":
       setStatus("err", "Rete salvata, ma la connessione sicura non è riuscita.", [
@@ -321,7 +408,7 @@ async function poll() {
       pollTimer = setTimeout(poll, cfg.poll_s * 1000);
       return;
     }
-    if (c.state === "done" && c.saved) {
+    if (c.state === "done" && c.closing) {
       // Esito definitivo: la cornice spegne l'hotspot tra poco. Si continua a
       // chiedere solo per aggiornare il conto alla rovescia.
       setBusy(true);
@@ -329,6 +416,8 @@ async function poll() {
       return;
     }
     setBusy(false);
+    // Collegamento cambiato: il codice scritto nel campo non serve più.
+    if (c.state === "done" && c.calendar.outcome === "saved") $("code").value = "";
   } catch (e) {
     // Durante il collegamento la cornice può cambiare canale radio e il
     // telefono si stacca per un momento: si riprova finché torna.
@@ -353,6 +442,10 @@ async function startConnect(body) {
         ssid_empty: "Scrivi il nome della rete o sceglila dall'elenco.",
         ssid_long: "Il nome della rete è troppo lungo (al massimo 32 byte).",
         pass_length: "La password deve avere da 8 a 63 caratteri, oppure essere vuota per le reti aperte.",
+        code_no_key: "Manca la chiave. Copia tutto il codice stampato da configura.",
+        code_dev: "Questo è l'indirizzo di prova. Serve quello che finisce con /exec.",
+        code_invalid: "Codice non valido. Copialo di nuovo dal registro di Google.",
+        code_and_remove: "Hai scritto un codice nuovo e anche chiesto di rimuovere il collegamento: scegli una delle due cose.",
         no_saved: "Non c'è nessuna rete salvata.",
         busy: "La cornice sta già provando un collegamento: attendi l'esito."
       };
@@ -366,23 +459,38 @@ async function startConnect(body) {
   pollTimer = setTimeout(poll, cfg.poll_s * 1000);
 }
 
+// Aggiunge i dati del calendario, se ci sono. Il controllo del codice lo fa
+// la cornice, prima di provare la rete.
+function withCalendar(fields) {
+  const code = $("code").value.trim();
+  if (code.length > 0) fields.cal_code = code;
+  if ($("unlink").checked) fields.cal_remove = "1";
+  return new URLSearchParams(fields);
+}
+
 $("form").addEventListener("submit", (ev) => {
   ev.preventDefault();
   if (checking) return;
   const ssid = $("ssid").value;
   const pass = $("pass").value;
   const bytes = (s) => new TextEncoder().encode(s).length;
+  // Nome vuoto con una rete già salvata: si usa quella (per esempio per
+  // cambiare solo il codice del calendario).
+  if (ssid.length === 0 && pass.length === 0 && cfg.saved !== null) {
+    startConnect(withCalendar({ saved: "1" }));
+    return;
+  }
   if (ssid.length === 0) { setStatus("err", "Scrivi il nome della rete o sceglila dall'elenco.", []); return; }
   if (bytes(ssid) > 32) { setStatus("err", "Il nome della rete è troppo lungo (al massimo 32 byte).", []); return; }
   if (pass.length > 0 && (bytes(pass) < 8 || bytes(pass) > 63)) {
     setStatus("err", "La password deve avere da 8 a 63 caratteri, oppure essere vuota per le reti aperte.", []);
     return;
   }
-  startConnect(new URLSearchParams({ ssid: ssid, pass: pass }));
+  startConnect(withCalendar({ ssid: ssid, pass: pass }));
 });
 
 $("keep").addEventListener("click", () => {
-  if (!checking) startConnect(new URLSearchParams({ saved: "1" }));
+  if (!checking) startConnect(withCalendar({ saved: "1" }));
 });
 $("rescan").addEventListener("click", () => loadScan(true));
 $("show").addEventListener("change", () => { $("pass").type = $("show").checked ? "text" : "password"; });
@@ -416,7 +524,7 @@ async function start() {
   }
   showSaved();
   showCheck(cfg.check);
-  if (cfg.check.state === "running" || (cfg.check.state === "done" && cfg.check.saved)) {
+  if (cfg.check.state === "running" || (cfg.check.state === "done" && cfg.check.closing)) {
     setBusy(true);
     poll();
   }

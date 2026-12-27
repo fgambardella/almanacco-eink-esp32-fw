@@ -8,17 +8,20 @@
 
 #include <Arduino.h>
 
-#include "connectivity_check.h"
 #include "settings.h"
+#include "setup_check.h"
 
 namespace wifi_portal {
 
 struct Outcome {
   // true se dalla pagina è arrivata una rete che ha superato i passi 1-2
-  // della prova: in quel caso è già stata salvata e check contiene l'esito.
+  // della prova: in quel caso è già stata salvata e check contiene l'esito,
+  // calendario compreso. Resta false se l'ultimo codice di collegamento
+  // provato, nuovo o già salvato, era sbagliato: l'hotspot è rimasto aperto per correggerlo, e
+  // allo spegnimento va provato il collegamento salvato.
   bool configured = false;
   String ssid;
-  connectivity_check::Result check;
+  setup_check::Outcome check;
 };
 
 // Accende la radio in modalità AP+STA e, se manca, genera e salva la

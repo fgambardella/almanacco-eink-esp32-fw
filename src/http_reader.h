@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Flavio Gambardella
+
+// Lettore di risposte HTTP/1.1 a pezzi, senza rete: riceve i byte così come
+// arrivano e ne ricava codice, Location e corpo (§5.4 della specifica v0.4).
+//
+// Scritto nel progetto invece di usare HTTPClient perché servono insieme tre
+// cose: un tempo massimo complessivo, un corpo con un limite controllato
+// durante la lettura, anche a blocchi (chunked), e nessun reindirizzamento
+// automatico.
+
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "board_pins.h"
+
+namespace http_reader {
+
+class Reader {
+ public:
+  Reader() = default;
+  ~Reader();
+  Reader(const Reader&) = delete;
+  Reader& operator=(const Reader&) = delete;
+
+  // Consuma len byte arrivati dalla rete.
+  void feed(const uint8_t* data, size_t len);
+
+  // La connessione si è chiusa. Senza lunghezza dichiarata né blocchi è il
+  // modo normale di finire; negli altri casi la risposta è incompleta.
+  void finish();
+
+  bool headersDone() const { return state_ >= State::kBody; }
+  bool done() const { return state_ == State::kDone; }
+  bool failed() const { return state_ == State::kFailed; }
+
+  int status() const { return status_; }
+  // Valore dell'intestazione Location, vuoto se manca o è troppo lungo.
+  const char* location() const { return location_; }
+  // Corpo, sempre terminato da zero.
+  const char* body() const { return body_ != nullptr ? body_ : ""; }
+  size_t bodyLength() const { return bodyLen_; }
+
+ private:
+  // L'ordine conta: da kBody in poi le intestazioni sono complete.
+  enum class State : uint8_t {
+    kFailed,
+    kStatusLine,
+    kHeaders,
+    kBody,       // corpo semplice, con o senza lunghezza dichiarata
+    kChunkSize,  // riga con la dimensione del blocco, in esadecimale
+    kChunkData,
+    kChunkEnd,  // a capo dopo i dati del blocco
+    kDone,
+  };
+
+  void onLine();
+  void onHeader();
+  void onHeadersEnd();
+  bool append(const uint8_t* data, size_t len);
+
+  State state_ = State::kStatusLine;
+  int status_ = 0;
+  bool chunked_ = false;
+  bool hasLength_ = false;
+  size_t remaining_ = 0;  // byte mancanti del corpo o del blocco
+  char* body_ = nullptr;
+  size_t bodyLen_ = 0;
+  size_t bodyCap_ = 0;
+  size_t lineLen_ = 0;
+  bool lineTooLong_ = false;
+  char line_[EVENTS_MAX_HEADER_LINE + 1] = {};
+  char location_[EVENTS_MAX_HEADER_LINE + 1] = {};
+};
+
+}  // namespace http_reader
