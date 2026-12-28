@@ -35,12 +35,13 @@ bool isConcluded(const Event& e, int16_t refMin) {
   return e.endMin <= refMin;
 }
 
-Visible select(const EventList& list, int16_t refMin) {
+Visible select(const EventList& list, int16_t refMin, size_t maxShown) {
+  static_assert(EVENTS_SHOWN_WITH_WEATHER <= EVENTS_SHOWN_MAX, "index non basterebbe");
   Visible v = {};
   for (uint8_t i = 0; i < list.count; ++i) {
     if (isConcluded(list.events[i], refMin)) {
       ++v.concluded;
-    } else if (v.shown < EVENTS_SHOWN_MAX) {
+    } else if (v.shown < maxShown && v.shown < EVENTS_SHOWN_MAX) {
       v.index[v.shown++] = i;
     }
   }

@@ -17,6 +17,7 @@
 
 #include "connectivity_check.h"
 #include "event_source.h"
+#include "weather_source.h"
 
 namespace cycle_state {
 
@@ -53,6 +54,11 @@ struct Stats {
   Stat responseMs;  // eventi: seconda connessione
   Stat eventsMs;    // eventi: richiesta completa
   Stat ntpMs;    // sincronizzazione NTP riuscita
+  Stat weatherMs;  // meteo: scaricamento completo riuscito
+  // Radio accesa nei risvegli con e senza scaricamento del meteo (brevi
+  // sonni esclusi): la differenza è il costo del meteo.
+  Stat radioWeatherMs;
+  Stat radioPlainMs;
   Stat radioMs;  // radio accesa in totale, dall'accensione allo spegnimento del WiFi
   Stat driftPct;  // deriva misurata del timer del deep sleep, in percento
   // Risveglio vero (ora NTP) meno ora piena di riferimento, in secondi, per
@@ -115,6 +121,13 @@ struct State {
   int lastEventHttpStatus;             // codice HTTP, se l'errore è kHttpStatus
   int64_t lastAttemptS;      // istante dell'ultimo tentativo (ora interna)
   uint32_t lastRadioMs;      // radio accesa nell'ultimo tentativo
+
+  // Meteo di oggi e domani, conservato tra uno scaricamento e l'altro. Non
+  // influisce su aggiornamento, falliti, sonno e deriva (§6.4 della v0.5).
+  weather_source::Forecast forecast;
+  // Uno scaricamento previsto non è riuscito, o non si è potuto tentare: si
+  // riprova al prossimo aggiornamento.
+  bool weatherFailed;
 
   Stats stats;
 };

@@ -12,6 +12,8 @@
 
 #include <Arduino.h>
 
+#include "weather_source.h"
+
 namespace settings {
 
 struct Settings {
@@ -22,14 +24,19 @@ struct Settings {
   // password, non vanno MAI stampati né inviati alla pagina.
   String calUrl;  // URL dello script, senza # e chiave
   String calKey;  // chiave dello script
+  // Località del meteo (v0.5): nome e coordinate presenti tutti o nessuno. Il
+  // nome si può stampare, le coordinate no.
+  String placeName;  // "Frosinone (FR, Lazio)"
+  weather_source::Location place = {0, 0};
 
   bool hasWifi() const { return wifiSsid.length() > 0; }
   bool hasCalendar() const { return calUrl.length() > 0 && calKey.length() > 0; }
+  bool hasPlace() const { return placeName.length() > 0; }
 };
 
 // Legge le impostazioni. I campi mancanti restano stringhe vuote. Un
-// collegamento al calendario incompleto o rovinato vale come assente e si
-// segnala in seriale.
+// collegamento al calendario o una località incompleti o rovinati valgono
+// come assenti e si segnalano in seriale.
 Settings load();
 
 // Salva nome e password della rete di casa (da chiamare solo dopo che la
@@ -44,5 +51,11 @@ bool saveCalendar(const String& url, const String& key);
 
 // Rimuove il collegamento al calendario.
 bool clearCalendar();
+
+// Salva la località del meteo, scelta dall'utente nell'elenco.
+bool savePlace(const String& name, const weather_source::Location& place);
+
+// Rimuove la località del meteo.
+bool clearPlace();
 
 }  // namespace settings

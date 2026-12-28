@@ -4,21 +4,27 @@ Il firmware di Almanacco è scritto **senza consultare il codice di altri proget
 
 Questo file si aggiorna a ogni versione.
 
-## v0.5.0 "Meteo del giorno" (in corso, dal 28 dicembre 2026)
+## v0.5.0 "Meteo del giorno" (28 dicembre 2026)
 
-**Implementazione**: Claude Code (modello Claude Opus 5.6, Anthropic), in una sessione nuova, sotto la supervisione di Flavio Gambardella, a partire dalla specifica [docs/specs/almanacco-spec-fw-v0.5-meteo.md](docs/specs/almanacco-spec-fw-v0.5-meteo.md). Nessun progetto di calendario e-ink (in particolare `kristiantm/eink-family-calendar-esp32`, il suo Google Script e il suo tutorial) è stato cercato, aperto o consultato. Finora è stato scritto solo il confronto delle letture dello script Google (§3); parte delle pagine web è stata letta da un agente ausiliario con l'elenco degli indirizzi da aprire.
+**Implementazione**: Claude Code (modello Claude Opus 5.6, Anthropic), in una sessione nuova, sotto la supervisione di Flavio Gambardella, a partire dalla specifica [docs/specs/almanacco-spec-fw-v0.5-meteo.md](docs/specs/almanacco-spec-fw-v0.5-meteo.md). Nessun progetto di calendario e-ink (in particolare `kristiantm/eink-family-calendar-esp32`, il suo Google Script e il suo tutorial) è stato cercato, aperto o consultato. Vale per il firmware e per lo script Google. Nessuna libreria nuova. Parte delle pagine web è stata letta da un agente ausiliario con l'elenco degli indirizzi da aprire.
 
 ### Fonti consultate
 
 | Fonte | Cosa è stato usato | Link | Licenza |
 | --- | --- | --- | --- |
-| Specifica Almanacco v0.5 | Versioni da confrontare, metodo di misura, eventi di prova | `docs/specs/almanacco-spec-fw-v0.5-meteo.md` | del progetto |
+| Specifica Almanacco v0.5 | Comportamento, testi, costanti, casi delle verifiche, dati reali di Milano (Appendice A), metodo di misura dello script | `docs/specs/almanacco-spec-fw-v0.5-meteo.md` | del progetto |
 | Google Calendar API v3, `Events.list` e risorsa `Events` | `calendar.readonly` tra le autorizzazioni accettate; `timeMin`, `timeMax`, `singleEvents`, `maxResults`, `nextPageToken` (pagine anche vuote), `primary`; `iCalUID` uguale per tutte le ripetizioni, `start`, `end` esclusa, `attendees[].self` e `responseStatus` | https://developers.google.com/workspace/calendar/api/v3/reference/events/list , https://developers.google.com/workspace/calendar/api/v3/reference/events | CC-BY 4.0 (documentazione) |
 | Google Calendar API v3, `Calendars.get` e concetti su calendari ed eventi | `calendar.readonly` accettata; l'identificativo del calendario principale è di norma l'indirizzo dell'account | https://developers.google.com/workspace/calendar/api/v3/reference/calendars/get , https://developers.google.com/workspace/calendar/api/concepts/events-calendars | CC-BY 4.0 (documentazione) |
 | Google Calendar API, prestazioni | Parametro `fields` per ricevere solo i campi necessari | https://developers.google.com/workspace/calendar/api/guides/performance | CC-BY 4.0 (documentazione) |
 | Google Apps Script, servizi avanzati, servizio Calendar, manifest e autorizzazioni | `enabledAdvancedServices`; attivazione automatica dell'API nel progetto Cloud predefinito; `oauthScopes` esplicite | https://developers.google.com/apps-script/guides/services/advanced , https://developers.google.com/apps-script/advanced/calendar , https://developers.google.com/apps-script/manifest/dependencies , https://developers.google.com/apps-script/concepts/scopes | CC-BY 4.0 (documentazione) |
 | Google Apps Script, `Calendar` e `CalendarEvent` | `getEvents()`; `getId()` restituisce l'`iCalUID`; `getMyStatus()` | https://developers.google.com/apps-script/reference/calendar/calendar , https://developers.google.com/apps-script/reference/calendar/calendar-event | CC-BY 4.0 (documentazione) |
-| Node.js | Prova sul computer dello script con servizi Google finti scritti per l'occasione (non nel repository) | n/d | n/d |
+| Open-Meteo, Forecast API | Parametri, unità, istante a cui si riferisce ogni variabile, `unixtime` e `utc_offset_seconds`, formato degli errori, tabella dei codici WMO | https://open-meteo.com/en/docs | CC BY 4.0 (dati) |
+| Open-Meteo, Geocoding API | Parametri, confronto sull'inizio del nome, `feature_code`, `admin1`, `admin2` | https://open-meteo.com/en/docs/geocoding-api | CC BY 4.0 (dati; località da GeoNames, CC BY) |
+| Open-Meteo, termini d'uso e licenza | Limiti, uso non commerciale, attribuzione | https://open-meteo.com/en/terms , https://open-meteo.com/en/licence | n/d |
+| Risposte vere di Open-Meteo (`curl`, 28/12/2026) | Forma del JSON, assenza di `results` quando non si trova nulla, copertura dei CAP, nomi delle province | https://api.open-meteo.com , https://geocoding-api.open-meteo.com | CC BY 4.0 (dati) |
+| Conoscenza generale del modello | Sigle delle province italiane, distanza di edit (Levenshtein), UTF-8 e codifica degli URL, API di ArduinoJson 7 (filtro e lettura da una fonte propria), HTML e DOM (MDN) | https://arduinojson.org/v7/ , https://developer.mozilla.org | n/d |
+| Comando `date` di macOS | Istanti UTC dei casi delle verifiche | n/d | n/d |
+| `clang++` di macOS, Node.js, browser | Prove sul computer di firmware, script e pagina con rete, servizi Google e cornice finti scritti per l'occasione (non nel repository) | n/d | n/d |
 
 ## v0.4.0 "Eventi del giorno" (27 dicembre 2026)
 

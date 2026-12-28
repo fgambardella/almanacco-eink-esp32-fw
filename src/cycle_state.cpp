@@ -17,7 +17,7 @@ namespace {
 // Marcatore di validità: la memoria RTC dopo l'accensione è azzerata, ma un
 // valore scelto a caso distingue anche uno stato lasciato da un firmware
 // diverso. Va cambiato se cambia la struttura State.
-constexpr uint32_t kValidMarker = 0xA1A0C040;
+constexpr uint32_t kValidMarker = 0xA1A0C050;
 
 // RTC_DATA_ATTR mette la variabile nella memoria RTC lenta: il suo valore
 // iniziale (tutto zero) viene scritto solo agli avvii che non sono un
@@ -159,7 +159,10 @@ void printStats() {
   printStatLine("Eventi script", s.scriptMs, "ms", 0, false);
   printStatLine("Eventi risp.", s.responseMs, "ms", 0, false);
   printStatLine("Eventi totale", s.eventsMs, "ms", 0, false);
+  printStatLine("Meteo", s.weatherMs, "ms", 0, false);
   printStatLine("Radio accesa", s.radioMs, "ms", 0, false);
+  printStatLine("  con meteo", s.radioWeatherMs, "ms", 0, false);
+  printStatLine("  senza meteo", s.radioPlainMs, "ms", 0, false);
   printStatLine("Deriva", s.driftPct, "%", 2, true);
   printStatLine("Ritardo ora", s.delayS, "s", 1, true);
   Serial.printf("  Anticipi corretti con un breve sonno dopo l'NTP: %lu, anticipi non corretti: %lu\n",

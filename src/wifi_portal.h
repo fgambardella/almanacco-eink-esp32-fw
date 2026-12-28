@@ -10,6 +10,7 @@
 
 #include "settings.h"
 #include "setup_check.h"
+#include "weather_source.h"
 
 namespace wifi_portal {
 
@@ -22,6 +23,10 @@ struct Outcome {
   bool configured = false;
   String ssid;
   setup_check::Outcome check;
+  // Prova del meteo fatta subito dopo la scelta di una località, comunque sia
+  // finito il resto (§5.4 della v0.5).
+  bool weatherTried = false;
+  weather_source::Result weather;
 };
 
 // Accende la radio in modalità AP+STA e, se manca, genera e salva la
@@ -31,8 +36,8 @@ void startRadio(settings::Settings& s);
 // Apre l'hotspot, disegna la schermata 1 e serve la pagina finché l'hotspot
 // non si spegne (inattività, tetto massimo o configurazione riuscita).
 // All'uscita l'hotspot e i server sono spenti e la radio resta in modalità
-// STA (collegata alla rete di casa se configured è true). Aggiorna s se una
-// nuova rete viene salvata.
+// STA (collegata alla rete di casa se configured è true). Aggiorna s con ciò
+// che viene salvato.
 Outcome run(settings::Settings& s);
 
 }  // namespace wifi_portal

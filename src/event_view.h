@@ -22,7 +22,9 @@ struct Visible {
   uint8_t concluded;                // nascosti perché conclusi
   uint16_t others;                  // né mostrati né conclusi: "... e altri N"
 };
-Visible select(const event_source::EventList& list, int16_t refMin);
+// maxShown: quanti eventi al massimo, mai più di EVENTS_SHOWN_MAX.
+Visible select(const event_source::EventList& list, int16_t refMin,
+               size_t maxShown = EVENTS_SHOWN_MAX);
 
 // "Nessun evento oggi", "Nessun altro evento oggi", oppure nullptr se c'è
 // qualcosa da mostrare.

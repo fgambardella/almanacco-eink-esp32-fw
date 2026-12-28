@@ -14,7 +14,9 @@
 // - la password salvata non arriva mai alla pagina: per riusare la rete
 //   salvata la pagina chiede alla cornice di usarla ("saved=1");
 // - lo stesso vale per il codice del calendario: la pagina sa solo se è
-//   collegato, mai con quale indirizzo o chiave.
+//   collegato, mai con quale indirizzo o chiave;
+// - la località si sceglie da un elenco preparato dalla cornice: la pagina
+//   rimanda solo la posizione scelta, mai le coordinate.
 //
 // Durate e intervalli arrivano da /api/state, quindi restano definiti solo
 // in board_pins.h.
@@ -71,6 +73,14 @@ li button[aria-pressed=true] { border-color:var(--accent); outline:2px solid var
 #status.ok .title { color:var(--ok); }
 #status.err .title { color:var(--err); }
 footer { margin-top:1.5rem; }
+#place-box { margin-top:1rem; }
+#place-box .title { font-weight:700; }
+#place-box.ok { border-color:var(--ok); }
+#place-box.err { border-color:var(--err); }
+#place-box.ok .title { color:var(--ok); }
+#place-box.err .title { color:var(--err); }
+fieldset { border:0; margin:0; padding:0; min-width:0; }
+.choice { border:1px solid var(--line); border-radius:8px; padding:.6rem .7rem; }
 </style>
 </head>
 <body>
@@ -80,7 +90,7 @@ footer { margin-top:1.5rem; }
 <section id="saved" class="box" hidden>
   <p>Rete salvata: <strong id="saved-name"></strong></p>
   <p class="muted">Puoi lasciarla così, oppure sceglierne un'altra qui sotto. Per cambiare solo il
-    calendario non serve riscrivere la password: lascia vuoto il nome della rete.</p>
+    calendario o la località non serve riscrivere la password: lascia vuoto il nome della rete.</p>
   <p><button type="button" id="keep" class="secondary">Mantieni questa rete</button></p>
 </section>
 
@@ -113,10 +123,33 @@ footer { margin-top:1.5rem; }
     <li>copia qui tutto il codice stampato nel registro.</li>
   </ol>
   <p class="muted">Guida completa, da aprire quando hai internet:<br><span id="guide" class="mono"></span></p>
+
+  <h2>Meteo</h2>
+  <p id="place-state"></p>
+  <label for="place">Comune</label>
+  <input type="text" id="place" name="place" autocorrect="off" spellcheck="false" maxlength="80">
+  <p class="muted">Facoltativo: se lo lasci vuoto, la località resta com'è. Dopo il collegamento scegli
+    quella giusta da un elenco.</p>
+  <label class="check" id="unplace-row" hidden><input type="checkbox" id="unplace"> Rimuovi la località</label>
   <p><button type="submit" id="save">Salva e collega</button></p>
 </form>
 
 <div id="status" class="box" role="status" aria-live="polite"></div>
+
+<section id="place-box" class="box" aria-labelledby="place-title" hidden>
+  <p id="place-title" class="title" role="status" aria-live="polite"></p>
+  <p id="place-text"></p>
+  <form id="choose-form">
+    <fieldset id="place-choices" aria-labelledby="place-title"></fieldset>
+    <p><button type="submit" id="place-use">Usa questa località</button></p>
+  </form>
+  <form id="search-form">
+    <label for="place-again">Comune</label>
+    <input type="text" id="place-again" autocorrect="off" spellcheck="false" maxlength="80">
+    <p class="row"><button type="submit" id="place-search" class="secondary">Cerca di nuovo</button>
+      <button type="button" id="place-skip" class="secondary">Salta</button></p>
+  </form>
+</section>
 
 <footer>
   <p id="countdown" class="muted"></p>
@@ -133,7 +166,8 @@ let lastContact = 0;       // istante dell'ultima risposta della cornice (orolog
 let stateAt = 0;           // istante in cui è arrivato cfg
 let capLeftAtState = 0;    // secondi al tetto massimo, al momento di stateAt
 let closeAtState = -1;     // secondi allo spegnimento dopo l'esito, -1 se non previsto
-let checking = false;
+let checking = false;      // la cornice sta lavorando: la pagina chiede spesso lo stato
+let locked = false;        // modulo principale bloccato, anche mentre si sceglie la località
 let pollTimer = null;
 let scanTimer = null;
 
@@ -207,9 +241,11 @@ function setStatus(kind, title, lines) {
   revealStatus(title);
 }
 
-function setBusy(busy) {
+function setBusy(busy, lock) {
   checking = busy;
-  for (const id of ["ssid", "pass", "save", "keep", "rescan", "code", "unlink"]) $(id).disabled = busy;
+  locked = busy || lock === true;
+  busy = locked;
+  for (const id of ["ssid", "pass", "save", "keep", "rescan", "code", "unlink", "place", "unplace"]) $(id).disabled = busy;
   for (const b of document.querySelectorAll("#nets button")) b.disabled = busy;
 }
 
@@ -227,6 +263,10 @@ function showSaved() {
   $("unlink-row").hidden = !cfg.linked;
   if (!cfg.linked) $("unlink").checked = false;
   $("guide").textContent = cfg.guide;
+  const hasPlace = cfg.place_saved !== null;
+  $("place-state").textContent = hasPlace ? "Località: " + cfg.place_saved : "Località non impostata";
+  $("unplace-row").hidden = !hasPlace;
+  if (!hasPlace) $("unplace").checked = false;
 }
 
 // --- Elenco delle reti -----------------------------------------------------
@@ -254,7 +294,7 @@ function renderNetworks(list) {
       $("pass").value = "";
       if (net.open) { $("save").focus(); } else { $("pass").focus(); }
     });
-    b.disabled = checking;
+    b.disabled = locked;
     li.appendChild(b);
     ul.appendChild(li);
   }
@@ -307,7 +347,7 @@ function calendarError(cal) {
 }
 
 // Esito del calendario: { ok, title, lines }.
-function calendarResult(cal, closing) {
+function calendarResult(cal) {
   const rejected = "Il codice non è stato salvato" + (cfg.linked ? ": resta il collegamento precedente." : ".") +
     " Correggilo e riprova.";
   if (cal.outcome === "save_failed") {
@@ -329,7 +369,7 @@ function calendarResult(cal, closing) {
   const lines = [calendarError(cal)];
   lines.push(cal.outcome === "saved" ?
     "Il codice è stato salvato lo stesso, perché può essere giusto: la cornice riproverà da sola." :
-    closing ? "Il collegamento salvato non è cambiato: la cornice riproverà da sola." :
+    !cal.rejected ? "Il collegamento salvato non è cambiato: la cornice riproverà da sola." :
     "Il codice salvato non funziona più: incolla quello nuovo in \"Codice di collegamento\" e premi \"Salva e collega\".");
   return { ok: false, title: "Rete salvata, ma gli eventi non sono arrivati.", lines: lines };
 }
@@ -346,7 +386,7 @@ function showCheck(c) {
   const nothingSaved = "Niente è stato salvato" + (cfg.saved !== null ? ": resta la rete " + cfg.saved + "." : ".");
   switch (c.error) {
     case "none": {
-      const res = calendarResult(c.calendar, c.closing);
+      const res = calendarResult(c.calendar);
       setStatus(res.ok ? "ok" : "err", res.title, res.lines.concat(["Rete: " + ssid + ".", times(c)]));
       break;
     }
@@ -396,6 +436,142 @@ function showCheck(c) {
   }
 }
 
+// --- Località del meteo ------------------------------------------------------
+
+function weatherError(p) {
+  switch (p.error) {
+    case "connection": return "la connessione sicura a Open-Meteo non è riuscita";
+    case "timeout": return "Open-Meteo non ha risposto in tempo";
+    case "quota": return "troppe richieste da questa linea, riprova più tardi";
+    case "http": return "Open-Meteo ha risposto con un errore (HTTP " + p.http_status + ")";
+    default: return "la risposta di Open-Meteo non è valida";
+  }
+}
+
+function renderChoices(results) {
+  const box = $("place-choices");
+  box.replaceChildren();
+  results.forEach((r, i) => {
+    const label = document.createElement("label");
+    label.className = "check choice";
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "place-choice";
+    radio.value = String(i);
+    const text = document.createElement("span");
+    const name = document.createElement("span");
+    name.className = "net-name";
+    name.textContent = r.name;
+    const where = [r.province, r.region].filter((s) => s.length > 0).join(", ");
+    text.append(name, where ? " (" + where + ")" : "");
+    label.append(radio, text);
+    box.appendChild(label);
+  });
+}
+
+// Si ridisegna solo quando cambia qualcosa: altrimenti l'aggiornamento
+// periodico cancellerebbe la scelta o il testo che l'utente sta scrivendo.
+let shownPlace = "";
+function showPlace(p) {
+  const key = p.phase + "/" + p.id;
+  if (key === shownPlace) return;
+  shownPlace = key;
+  const box = $("place-box");
+  let kind = "";
+  let title = "";
+  let text = "";
+  const choosing = p.phase === "choosing";
+  const found = choosing && p.error === "none" && p.results.length > 0;
+  switch (p.phase) {
+    case "searching": title = "Ricerca della località…"; break;
+    case "testing": title = "Località salvata. Prova del meteo…"; break;
+    case "tested":
+      kind = p.error === "none" ? "ok" : "err";
+      title = p.error === "none" ? "Meteo: OK" : "Meteo: errore, " + weatherError(p) + ".";
+      text = "Località salvata: " + cfg.place_saved + "." +
+        (p.error === "none" ? "" : " La cornice riproverà da sola.");
+      break;
+    case "skipped":
+      title = "Scelta saltata.";
+      text = cfg.place_saved !== null ? "Resta la località " + cfg.place_saved + "." : "Località non impostata.";
+      break;
+    case "removed": title = "Località rimossa."; break;
+    case "save_failed":
+      kind = "err";
+      title = "Località non modificata.";
+      text = "La cornice non è riuscita a scrivere nella sua memoria. Riprova.";
+      break;
+    case "choosing":
+      if (p.error !== "none") {
+        kind = "err";
+        title = "La ricerca non è riuscita: " + weatherError(p) + ".";
+        text = "Rete e calendario non cambiano.";
+      } else if (found) {
+        title = p.suggestions ? "Nessun comune trovato per \"" + p.query + "\". Forse cercavi:" : "Scegli la località";
+      } else {
+        kind = "err";
+        title = p.postcode ? "Nessun comune trovato per \"" + p.query + "\". Scrivi il nome del comune." :
+          "Nessun comune trovato. Controlla le prime lettere e riprova.";
+      }
+      break;
+  }
+  box.hidden = title === "";
+  box.className = "box " + kind;
+  $("place-title").textContent = title;
+  $("place-text").textContent = text;
+  $("choose-form").hidden = !found;
+  $("search-form").hidden = !choosing;
+  if (choosing) {
+    renderChoices(p.results);
+    $("place-again").value = p.query;
+    $("place-search").textContent = p.error !== "none" ? "Riprova" : "Cerca di nuovo";
+    if (!found) $("place-again").focus({ preventScroll: true });
+  }
+  setPlaceBusy(false);
+  if (title !== "") {
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    box.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "nearest" });
+  }
+}
+
+function setPlaceBusy(busy) {
+  for (const el of $("place-box").querySelectorAll("input, button")) el.disabled = busy;
+}
+
+async function sendPlace(path, fields) {
+  setPlaceBusy(true);
+  try {
+    const r = await api("/api/place/" + path, { method: "POST", body: new URLSearchParams(fields) });
+    lastContact = Date.now();
+    if (r.status !== 202) {
+      setPlaceBusy(false);
+      const messages = {
+        place_short: "Scrivi almeno 3 caratteri.",
+        place_long: "Il testo è troppo lungo.",
+        place_index: "L'elenco è cambiato: scegli di nuovo."
+      };
+      $("place-text").textContent = messages[r.data.error] || "";
+      if (r.data.error === "place_index") shownPlace = "";
+      if (messages[r.data.error] && r.data.error !== "place_index") return;
+    }
+  } catch (e) { /* lo stato dirà se la richiesta è arrivata */ }
+  // Se la richiesta si è persa l'elenco non cambia: si riabilitano i pulsanti.
+  await poll();
+  setPlaceBusy(false);
+}
+
+$("choose-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const chosen = document.querySelector("input[name=place-choice]:checked");
+  if (!chosen) { $("place-text").textContent = "Scegli prima una località dall'elenco."; return; }
+  sendPlace("choose", { i: chosen.value, id: String(cfg.place.id) });
+});
+$("search-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  sendPlace("search", { q: $("place-again").value });
+});
+$("place-skip").addEventListener("click", () => sendPlace("skip", {}));
+
 async function poll() {
   clearTimeout(pollTimer);
   try {
@@ -404,7 +580,10 @@ async function poll() {
     showSaved();
     const c = r.data.check;
     showCheck(c);
-    if (c.state === "running") {
+    showPlace(r.data.place);
+    const phase = r.data.place.phase;
+    if (c.state === "running" || phase === "searching" || phase === "testing") {
+      setBusy(true);
       pollTimer = setTimeout(poll, cfg.poll_s * 1000);
       return;
     }
@@ -415,9 +594,12 @@ async function poll() {
       pollTimer = setTimeout(poll, cfg.poll_s * 1000);
       return;
     }
-    setBusy(false);
     // Collegamento cambiato: il codice scritto nel campo non serve più.
     if (c.state === "done" && c.calendar.outcome === "saved") $("code").value = "";
+    if (phase !== "none" && phase !== "save_failed") $("place").value = "";
+    // Mentre si sceglie la località il resto del modulo resta bloccato, ma il
+    // segnale di presenza continua a tenere acceso l'hotspot.
+    setBusy(false, phase === "choosing");
   } catch (e) {
     // Durante il collegamento la cornice può cambiare canale radio e il
     // telefono si stacca per un momento: si riprova finché torna.
@@ -446,6 +628,9 @@ async function startConnect(body) {
         code_dev: "Questo è l'indirizzo di prova. Serve quello che finisce con /exec.",
         code_invalid: "Codice non valido. Copialo di nuovo dal registro di Google.",
         code_and_remove: "Hai scritto un codice nuovo e anche chiesto di rimuovere il collegamento: scegli una delle due cose.",
+        place_short: "Per la località scrivi almeno 3 caratteri, oppure lascia vuoto.",
+        place_long: "Il nome della località è troppo lungo.",
+        place_and_remove: "Hai scritto una località nuova e anche chiesto di rimuovere quella salvata: scegli una delle due cose.",
         no_saved: "Non c'è nessuna rete salvata.",
         busy: "La cornice sta già provando un collegamento: attendi l'esito."
       };
@@ -459,25 +644,28 @@ async function startConnect(body) {
   pollTimer = setTimeout(poll, cfg.poll_s * 1000);
 }
 
-// Aggiunge i dati del calendario, se ci sono. Il controllo del codice lo fa
-// la cornice, prima di provare la rete.
-function withCalendar(fields) {
+// Aggiunge i dati di calendario e località, se ci sono. Il controllo lo fa la
+// cornice, prima di provare la rete.
+function withOptions(fields) {
   const code = $("code").value.trim();
   if (code.length > 0) fields.cal_code = code;
   if ($("unlink").checked) fields.cal_remove = "1";
+  const place = $("place").value.trim();
+  if (place.length > 0) fields.place = place;
+  if ($("unplace").checked) fields.place_remove = "1";
   return new URLSearchParams(fields);
 }
 
 $("form").addEventListener("submit", (ev) => {
   ev.preventDefault();
-  if (checking) return;
+  if (locked) return;
   const ssid = $("ssid").value;
   const pass = $("pass").value;
   const bytes = (s) => new TextEncoder().encode(s).length;
   // Nome vuoto con una rete già salvata: si usa quella (per esempio per
-  // cambiare solo il codice del calendario).
+  // cambiare solo il codice del calendario o la località).
   if (ssid.length === 0 && pass.length === 0 && cfg.saved !== null) {
-    startConnect(withCalendar({ saved: "1" }));
+    startConnect(withOptions({ saved: "1" }));
     return;
   }
   if (ssid.length === 0) { setStatus("err", "Scrivi il nome della rete o sceglila dall'elenco.", []); return; }
@@ -486,11 +674,11 @@ $("form").addEventListener("submit", (ev) => {
     setStatus("err", "La password deve avere da 8 a 63 caratteri, oppure essere vuota per le reti aperte.", []);
     return;
   }
-  startConnect(withCalendar({ ssid: ssid, pass: pass }));
+  startConnect(withOptions({ ssid: ssid, pass: pass }));
 });
 
 $("keep").addEventListener("click", () => {
-  if (!checking) startConnect(withCalendar({ saved: "1" }));
+  if (!locked) startConnect(withOptions({ saved: "1" }));
 });
 $("rescan").addEventListener("click", () => loadScan(true));
 $("show").addEventListener("change", () => { $("pass").type = $("show").checked ? "text" : "password"; });
@@ -509,6 +697,7 @@ async function heartbeat() {
       const r = await api("/api/state");
       noteContact(r.data);
       showSaved();
+      showPlace(r.data.place);
     } catch (e) { /* si riprova al prossimo giro */ }
   }
   setTimeout(heartbeat, (cfg ? cfg.heartbeat_s : 20) * 1000);
@@ -524,7 +713,8 @@ async function start() {
   }
   showSaved();
   showCheck(cfg.check);
-  if (cfg.check.state === "running" || (cfg.check.state === "done" && cfg.check.closing)) {
+  showPlace(cfg.place);
+  if (cfg.check.state !== "idle") {
     setBusy(true);
     poll();
   }

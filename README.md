@@ -2,18 +2,18 @@
 
 **Almanacco** è un calendario da parete su carta elettronica (e-ink) per la famiglia, basato su ESP32.
 
-Questa è la versione **v0.4.0 "Eventi del giorno"**. A ogni accensione o reset la cornice:
+Questa è la versione **v0.5.0 "Meteo del giorno"**. A ogni accensione o reset la cornice:
 
 1. apre un **hotspot WiFi protetto** (`Almanacco-XXXX`) e mostra sul display come collegarsi;
 2. serve una **pagina di configurazione in italiano** (`http://192.168.4.1`), che di solito il telefono apre da solo;
 3. riceve nome e password della rete di casa, li **prova** e li salva solo se sono giusti;
 4. verifica il collegamento (associazione, indirizzo IP, DNS) e poi chiede gli **eventi di oggi** al calendario Google, se è collegato; altrimenti fa la prova HTTPS;
 5. **sincronizza l'ora** con NTP (fuso italiano, ora legale compresa) e mostra l'esito con l'ora del prossimo aggiornamento;
-6. entra nel **ciclo orario**: deep sleep, risveglio **poco dopo ogni ora piena** (30 s), collegamento alla rete, sincronizzazione dell'ora, richiesta degli eventi, schermata di prova con l'elenco, di nuovo deep sleep. Ai risvegli il portale **non** si apre: per riconfigurare la cornice si preme RESET.
+6. entra nel **ciclo orario**: deep sleep, risveglio **poco dopo ogni ora piena** (30 s), collegamento alla rete, sincronizzazione dell'ora, richiesta degli eventi, meteo ogni 3 ore, schermata di prova con meteo ed eventi, di nuovo deep sleep. Ai risvegli il portale **non** si apre: per riconfigurare la cornice si preme RESET.
 
-La v0.4 legge il calendario tramite uno **script Google** nell'account di chi usa la cornice: la guida per prepararlo è in [google-script/README.md](google-script/README.md). Il collegamento si fa incollando un **codice unico** nella pagina della cornice. Meteo, lettere accentate sul display e batteria arriveranno nelle versioni successive.
+La v0.5 aggiunge il **meteo del giorno** da Open-Meteo, per il comune scelto nella pagina (vedi "Meteo"). Il firmware legge il calendario tramite uno **script Google** nell'account di chi usa la cornice: la guida per prepararlo è in [google-script/README.md](google-script/README.md). Il collegamento si fa incollando un **codice unico** nella pagina della cornice. Schermata definitiva, lettere accentate sul display e batteria arriveranno nelle versioni successive.
 
-Specifiche: [v0.4](docs/specs/almanacco-spec-fw-v0.4-eventi.md) (questa versione), [v0.3.1](docs/specs/almanacco-spec-fw-v0.3.1-ntp-puntualita.md), [v0.3](docs/specs/almanacco-spec-fw-v0.3-ora-risveglio.md), [v0.2](docs/specs/almanacco-spec-fw-v0.2-wifi.md), [v0.1](docs/specs/almanacco-spec-fw-v0.1-hello-world.md).
+Specifiche: [v0.5](docs/specs/almanacco-spec-fw-v0.5-meteo.md) (questa versione), [v0.4](docs/specs/almanacco-spec-fw-v0.4-eventi.md), [v0.3.1](docs/specs/almanacco-spec-fw-v0.3.1-ntp-puntualita.md), [v0.3](docs/specs/almanacco-spec-fw-v0.3-ora-risveglio.md), [v0.2](docs/specs/almanacco-spec-fw-v0.2-wifi.md), [v0.1](docs/specs/almanacco-spec-fw-v0.1-hello-world.md).
 
 ## Hardware
 
@@ -51,20 +51,20 @@ La driver board resta accesa **solo durante un refresh**: anche mentre l'hotspot
 
 Per compilare serve [PlatformIO](https://platformio.org/): l'estensione per VS Code oppure la riga di comando (`brew install platformio` su macOS).
 
-Versioni fissate in [platformio.ini](platformio.ini); rispetto alla v0.1 si aggiunge solo ArduinoJson:
+Versioni fissate in [platformio.ini](platformio.ini); rispetto alla v0.1 si aggiunge solo ArduinoJson, nessuna novità nella v0.5:
 
 | Componente | Versione | Motivo |
 | --- | --- | --- |
 | Piattaforma `platformio/espressif32` | 8.0.0 | È l'ultima versione stabile (non pre-release). È la prima versione ufficiale PlatformIO con il core Arduino-ESP32 3.x (3.3.12, basato su ESP-IDF 5.5). Le serie 6.x e 7.x restano sul core 2.0.17, che non riceve più aggiornamenti. |
 | GxEPD2 | 1.6.9 | Contiene il driver `GxEPD2_750_T7` per il pannello V2. |
 | Adafruit GFX Library | 1.13.0 | Fornisce testo e font usati da GxEPD2. |
-| ArduinoJson | 7.4.3 | Interpreta la risposta dello script (licenza MIT). Ultima stabile; contiene la correzione di sicurezza del 2 marzo 2026. |
+| ArduinoJson | 7.4.3 | Interpreta le risposte dello script e di Open-Meteo (licenza MIT). Ultima stabile; contiene la correzione di sicurezza del 2 marzo 2026. |
 
-WiFi, hotspot, DNS, server web, impostazioni, HTTPS e NTP usano **solo le librerie incluse nel core** Arduino-ESP32 (`WiFi`, `DNSServer`, `WebServer`, `Preferences`, `NetworkClientSecure`), senza librerie esterne; ArduinoJson serve solo a leggere la risposta dello script. Il progetto compila solo con la piattaforma 8.0.0: il ripiego 7.1.3 della v0.1 non è più utilizzabile, perché il core 2.0.17 non ha `NetworkClientSecure` né l'opzione DHCP del captive portal.
+WiFi, hotspot, DNS, server web, impostazioni, HTTPS e NTP usano **solo le librerie incluse nel core** Arduino-ESP32 (`WiFi`, `DNSServer`, `WebServer`, `Preferences`, `NetworkClientSecure`), senza librerie esterne; ArduinoJson serve solo a leggere le risposte in JSON. Il progetto compila solo con la piattaforma 8.0.0: il ripiego 7.1.3 della v0.1 non è più utilizzabile, perché il core 2.0.17 non ha `NetworkClientSecure` né l'opzione DHCP del captive portal.
 
 ### Certificati HTTPS
 
-Ogni connessione HTTPS (richiesta degli eventi e prova senza calendario) verifica il certificato di Google con il **bundle di certificati radice incluso nel core** (ESP-IDF `CONFIG_MBEDTLS_CERTIFICATE_BUNDLE`, elenco completo di Mozilla, attivato da `useBuiltinCACertBundle()`). Non c'è nessun certificato scritto nel codice, quindi nessuna scadenza da seguire qui: il bundle si aggiorna insieme alla piattaforma. La verifica del certificato non viene mai disattivata.
+Ogni connessione HTTPS (eventi, meteo, ricerca della località e prova senza calendario) verifica il certificato del server con il **bundle di certificati radice incluso nel core** (ESP-IDF `CONFIG_MBEDTLS_CERTIFICATE_BUNDLE`, elenco completo di Mozilla, attivato da `useBuiltinCACertBundle()`). Non c'è nessun certificato scritto nel codice, quindi nessuna scadenza da seguire qui: il bundle si aggiorna insieme alla piattaforma. La verifica del certificato non viene mai disattivata.
 
 ### Spazio in flash e tabella delle partizioni
 
@@ -78,7 +78,7 @@ La flash da 4 MB è divisa in zone dalla **tabella delle partizioni**. Dalla v0.
 | `spiffs` | 128 KB | File system, oggi non usato |
 | `coredump` | 64 KB | Diagnostica dopo un crash |
 
-La tabella predefinita della LOLIN D32 aveva zone firmware da 1,25 MB, che il firmware v0.2 riempiva al 99,9%. Con `min_spiffs.csv` la v0.2 occupava 1 309 392 byte su 1 966 080 (66,6%); la v0.3 1 353 969 byte (68,9%); la v0.3.1 1 362 129 byte (69,3%); la v0.4 occupa **1 437 257 byte (73,1%)**: restano circa 520 KB. Si è scelta questa invece di `huge_app.csv` (3 MB, ma una zona sola e niente OTA) per tenere aperto l'aggiornamento della cornice senza cavo: Almanacco non avrà un server proprio, quindi gli aggiornamenti arriveranno dalle release su GitHub, via USB e in futuro scaricati dalla cornice stessa.
+La tabella predefinita della LOLIN D32 aveva zone firmware da 1,25 MB, che il firmware v0.2 riempiva al 99,9%. Con `min_spiffs.csv` la v0.2 occupava 1 309 392 byte su 1 966 080 (66,6%); la v0.3 1 353 969 byte (68,9%); la v0.3.1 1 362 129 byte (69,3%); la v0.4 1 437 257 byte (73,1%); la v0.5 occupa **1 533 901 byte (78,0%)**: restano circa 420 KB. Si è scelta questa invece di `huge_app.csv` (3 MB, ma una zona sola e niente OTA) per tenere aperto l'aggiornamento della cornice senza cavo: Almanacco non avrà un server proprio, quindi gli aggiornamenti arriveranno dalle release su GitHub, via USB e in futuro scaricati dalla cornice stessa.
 
 **Cambiando tabella delle partizioni bisogna cancellare la flash** prima di caricare il firmware (`pio run -t erase`, poi `pio run -t upload`): le impostazioni salvate si perdono e la password dell'hotspot viene rigenerata.
 
@@ -168,6 +168,38 @@ La data chiesta è quella dell'**ora piena di riferimento**, non quella dell'oro
 
 Con il calendario collegato, "Aggiornato alle" e il contatore dei falliti riguardano gli **eventi**; senza calendario, la sincronizzazione dell'ora come nella v0.3.
 
+## Meteo
+
+Il meteo è **un'indicazione di massima** e una funzione secondaria: se manca o è lento, tutto il resto funziona lo stesso.
+
+### Località
+
+Si scrive il comune nella sezione "Meteo" della pagina. Dopo la prova di WiFi e calendario la cornice lo cerca con Open-Meteo, solo in Italia, e la pagina mostra un elenco: **niente si salva senza una scelta**, nemmeno con un solo risultato.
+
+- Se il nome non si trova, una seconda ricerca con le prime 4 lettere propone i 5 nomi più simili ("Forse cercavi").
+- "Cerca di nuovo" non ripete la prova del WiFi; "Salta" lascia la località di prima. Finché non si sceglie l'hotspot resta aperto, entro i soliti limiti.
+- Dopo la scelta la cornice prova il meteo. La località si salva anche se la prova fallisce.
+- La pagina chiede solo il nome: Open-Meteo accetta anche i CAP, ma il 28/12/2026 ne riconosceva 3 su 21 provati. Chi ne scrive uno conosciuto lo trova comunque.
+- Si salvano il nome e le coordinate arrotondate a circa 1 km. Le coordinate non compaiono in seriale né nella pagina; vanno solo a Open-Meteo.
+
+### Scaricamento
+
+- `GET` a `api.open-meteo.com`, dopo gli eventi e mai con due connessioni sicure insieme. Tempo massimo 6 s, corpo massimo 16 KB, nessun reindirizzamento e nessun nuovo tentativo.
+- Alle ore 00, 03, 06... (nella prova rapida ogni 3 aggiornamenti), e in più se l'ultimo scaricamento è fallito, se non ci sono dati utilizzabili o se la località è cambiata. Uno scaricamento previsto ma impossibile perché manca la rete vale come fallito: si riprova all'aggiornamento successivo.
+- I valori orari di oggi e domani restano in memoria RTC (200 byte) e si usano per meno di 24 ore, anche quando la rete manca.
+- Errori: `connessione`, `tempo scaduto`, `quota esaurita`, `HTTP <codice>`, `risposta non valida`. Una risposta non valida non sostituisce i dati in memoria.
+- Il meteo non influisce su "Aggiornato alle", falliti, sonno e deriva.
+
+### Sul display
+
+Minima e massima del giorno, condizioni peggiori **da adesso a mezzanotte** (cielo e pioggia, neve, nebbia) con l'ora, probabilità massima di pioggia. Con il blocco del meteo gli eventi mostrati sono al massimo 6 invece di 8. Soglie della nebbia e altre costanti sono in [include/board_pins.h](include/board_pins.h).
+
+### Attribuzione e limiti d'uso
+
+- Dati meteo di [Open-Meteo.com](https://open-meteo.com/), con licenza [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). La cornice li elabora: condizioni peggiori delle ore rimanenti, fasce di visibilità, temperature arrotondate.
+- Località dal database [GeoNames](https://www.geonames.org/), tramite Open-Meteo, con licenza CC BY.
+- L'API gratuita di Open-Meteo vale **solo per uso non commerciale**: un prodotto in vendita richiede un altro accordo.
+
 ## Ora e ciclo
 
 ### Scelta del percorso all'avvio
@@ -221,10 +253,11 @@ La seriale stampa all'avvio `Causa dell'avvio`, `Causa del risveglio` e `Memoria
 3. NTP se il DNS è riuscito.
 4. Controllo dopo l'NTP: se è ancora prima dell'ora piena, radio spenta subito e breve sonno, senza eventi né refresh.
 5. Richiesta degli eventi, se il calendario è collegato e il DNS è riuscito, anche se l'NTP è fallito.
-6. WiFi spento **prima** del refresh del display.
-7. Ritardo sull'ora piena, deriva misurata e deriva stimata, se l'ora è arrivata.
-8. Schermata "Prova degli eventi": ultimo aggiornamento riuscito, eventi, risvegli e falliti, radio accesa, deriva stimata, prossimo aggiornamento.
-9. Deep sleep fino all'ora piena successiva più il margine, con la durata corretta; PWR bloccato basso.
+6. Meteo, se è il momento di scaricarlo.
+7. WiFi spento **prima** del refresh del display.
+8. Calcolo del meteo; ritardo sull'ora piena, deriva misurata e deriva stimata, se l'ora è arrivata.
+9. Schermata "Prova degli eventi": ultimo aggiornamento riuscito, meteo, eventi, risvegli e falliti, radio accesa, deriva stimata, prossimo aggiornamento.
+10. Deep sleep fino all'ora piena successiva più il margine, con la durata corretta; PWR bloccato basso.
 
 In caso di errore non si riprova nella stessa veglia: la cornice tiene l'ora interna e dorme fino al prossimo aggiornamento.
 
@@ -234,20 +267,21 @@ In caso di errore non si riprova nella stessa veglia: la cornice tiene l'ora int
 - **Deriva**: scarto tra ora interna e ora NTP (positivo se l'ora interna era avanti), diviso per i secondi di sonno programmati dall'ultima sincronizzazione riuscita, come nella v0.3. Esempio: `Deriva: ora interna avanti di 1,4 s su 112 s di sonno (+1,25 %)`, seguito da `Deriva stimata: +1,27 % (era +1,28 %, misura +1,25 %)`.
 - **Puntualità e ritardo sull'ora**: istante reale del risveglio (ora NTP meno il tempo dall'avvio del chip) confrontato con quello previsto e con l'ora piena di riferimento: `Ritardo sull'ora piena delle 10:24: +1,8 s`. Può essere negativo senza danni: conta che la cornice cominci a lavorare dopo l'ora piena, cosa che verifica il controllo dopo l'NTP.
 - **Eventi**: `Eventi: script <a> ms, risposta <b> ms, totale <c> ms, <n> byte, memoria libera minima <m> KB`, poi esito ed elenco. "Script" va dalla connessione al reindirizzamento, "risposta" è la seconda connessione. La memoria è il minimo dall'avvio. Chiave, codice, URL e indirizzo monouso non compaiono mai.
-- **Riga riassuntiva**: `Risveglio 12 (falliti 1, anticipati 2): NTP OK 112 ms, eventi OK (3) 4210 ms, radio accesa 4,6 s, ritardo sull'ora +1,8 s, deriva stimata +1,27 %; prossimo alle 10:26:02 (sonno 119,5 s programmati)`; in caso di errore inizia con `esito errore (<passo>)`. Il sonno indicato è calcolato prima del refresh; la riga `Deep sleep per ... s reali, ... s programmati` riporta quello effettivo.
-- **Statistiche** (numero di misure, minimo, media, massimo) per associazione, IP, DNS, NTP, eventi (script, risposta, totale), radio accesa, deriva e ritardo sull'ora, più anticipi corretti con un breve sonno, anticipi non corretti e deriva stimata, tenute in memoria RTC: blocco completo ogni 6 risvegli. Si azzerano con RESET.
+- **Meteo**: `Meteo: scaricamento, connessione <a> ms, totale <b> ms, <n> byte`, memoria libera minima ed esito, oppure `Meteo: dati in memoria delle 12:00, prossimo scaricamento alle 15:00`; poi `Meteo: ore rimanenti 14-24: ...`.
+- **Riga riassuntiva**: `Risveglio 12 (falliti 1, anticipati 2): NTP OK 112 ms, eventi OK (3) 4210 ms, meteo OK 1300 ms, radio accesa 4,6 s, ritardo sull'ora +1,8 s, deriva stimata +1,27 %; prossimo alle 10:26:02 (sonno 119,5 s programmati)`; in caso di errore inizia con `esito errore (<passo>)`. Il sonno indicato è calcolato prima del refresh; la riga `Deep sleep per ... s reali, ... s programmati` riporta quello effettivo.
+- **Statistiche** (numero di misure, minimo, media, massimo) per associazione, IP, DNS, NTP, eventi (script, risposta, totale), meteo, radio accesa (in tutto, con e senza scaricamento del meteo), deriva e ritardo sull'ora, più anticipi corretti con un breve sonno, anticipi non corretti e deriva stimata, tenute in memoria RTC: blocco completo ogni 6 risvegli. Si azzerano con RESET.
 
 ## Procedura di prova al banco
 
-La procedura della v0.4 è nel §10 della [specifica](docs/specs/almanacco-spec-fw-v0.4-eventi.md), con l'ambiente `lolin_d32_fast` e un calendario Google dedicato. In breve:
+La procedura della v0.5 è nel §11 della [specifica](docs/specs/almanacco-spec-fw-v0.5-meteo.md), con l'ambiente `lolin_d32_fast`. In breve:
 
 1. Prepara lo script con [google-script/README.md](google-script/README.md); esegui `configura`, `verifica` e `provaOggi`.
 2. Cablaggio invariato; batteria scollegata; D32 via USB.
 3. Caricamento **senza erase** (rete e password dell'hotspot restano): `pio run -e lolin_d32_fast -t upload`.
 4. `pio device monitor --filter time --filter log2file`, poi RESET.
-5. Casi del §9 della specifica nell'ordine 1, 2, 3, 4, 5, 8, 6, 7, 9, 10, 11.
+5. Casi del §10 della specifica nell'ordine 2, 3, 5, 6, 4, 7, 8, 10, 9, 11, 12.
 
-All'avvio dal portale la seriale deve finire le verifiche con `Verifiche: 125 OK, 0 ERRORE`. A ogni risveglio (numeri di esempio):
+All'avvio dal portale la seriale deve finire le verifiche con `Verifiche: 217 OK, 0 ERRORE`. A ogni risveglio (numeri di esempio):
 
 ```
 Calendario: collegato
@@ -259,6 +293,10 @@ Eventi: OK, 3 su 3, calendari ignorati 0
   tutto il giorno  Compleanno di Niccolò
   ...-11:00        Trasferta (concluso)
   15:30-16:15      Dentista
+Meteo: scaricamento, connessione 900 ms, totale 1200 ms, 2284 byte
+Meteo: memoria libera minima 85 KB
+Meteo: OK, dati fino al 30/12/2026 00:00
+Meteo: ore rimanenti 14-24: temporale ore 17, nebbia fitta ore 21, pioggia 70%
 ```
 
 I collaudi delle versioni precedenti sono nelle rispettive specifiche.
@@ -359,6 +397,8 @@ Quando il display è bianco, **stacca l'USB e riponi il pannello**.
 
 ## Limiti noti
 
+- **v0.5 non ancora collaudata al banco**: calcolo e lettura del meteo sono coperti dalle verifiche automatiche; tempi, memoria libera e radio accesa sono da misurare.
+- **Soglie della nebbia** scelte per il progetto, da riguardare nel rodaggio.
 - **v0.4 collaudata al banco il 27/12/2026** con il ciclo di 2 minuti: esiti e misure nel §12 della specifica. Non provati una giornata con 20 eventi e, sulla scheda, lo scorrimento della pagina fino all'esito, aggiunto dopo.
 - **La chiave è l'unica protezione degli eventi**, ed è in chiaro nella flash come la password del WiFi. In caso di dubbio si esegue `nuovaChiave`.
 - **Radio accesa più a lungo** rispetto alla v0.3.1: due connessioni HTTPS e l'esecuzione dello script. Al banco 7,0-9,7 s, contro 3,3-3,9 s.

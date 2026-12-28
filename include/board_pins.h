@@ -8,7 +8,8 @@
 // v0.2 qui stanno anche le costanti del WiFi, del portale di configurazione
 // e della prova di connettività, dalla v0.3 quelle dell'ora e del ciclo di
 // aggiornamento, dalla v0.3.1 quelle del client NTP e della deriva, dalla
-// v0.4 quelle della richiesta degli eventi: ogni durata e ogni timeout si
+// v0.4 quelle della richiesta degli eventi, dalla v0.5 quelle del meteo e
+// della ricerca della località: ogni durata e ogni timeout si
 // cambia in un posto solo.
 
 #pragma once
@@ -267,9 +268,10 @@ constexpr uint32_t STATS_BLOCK_EVERY_WAKES = 6;
 // oltre 20 s la radio accesa costa più di un aggiornamento saltato.
 constexpr uint32_t EVENTS_TOTAL_TIMEOUT_MS = 20UL * 1000UL;
 
-// Attesa massima per risolvere ciascuno dei due nomi di Google, sempre
-// dentro il tempo complessivo: come il passo DNS della prova di connettività.
-constexpr uint32_t EVENTS_DNS_TIMEOUT_MS = 5UL * 1000UL;
+// Attesa massima per risolvere il nome di ogni server HTTPS (Google e
+// Open-Meteo), sempre dentro il tempo complessivo della richiesta: come il
+// passo DNS della prova di connettività.
+constexpr uint32_t HTTPS_DNS_TIMEOUT_MS = 5UL * 1000UL;
 
 // Corpo massimo della risposta (§5.4.4): 20 eventi da 80 caratteri stanno
 // in circa 8 KB; il limite protegge la memoria da risposte anomale.
@@ -290,6 +292,10 @@ constexpr size_t EVENT_TITLE_MAX_BYTES = EVENT_TITLE_MAX_CHARS * 4;
 // che ci stanno in 800 pixel di altezza.
 constexpr size_t EVENTS_SHOWN_MAX = 8;
 
+// Eventi al massimo sulla schermata 4 quando c'è anche il blocco del meteo
+// (§8.2 della v0.5), che occupa fino a 7 righe.
+constexpr size_t EVENTS_SHOWN_WITH_WEATHER = 6;
+
 // Lunghezza massima del codice unico incollato nella pagina (§4). Un codice
 // vero è lungo circa 150 caratteri.
 constexpr size_t CALENDAR_CODE_MAX_LEN = 300;
@@ -301,3 +307,64 @@ constexpr size_t CALENDAR_KEY_LEN = 32;
 // ricopiare: il telefono collegato all'hotspot può non avere internet.
 constexpr const char* CALENDAR_GUIDE_URL =
     "github.com/fgambardella/almanacco-eink-esp32-fw/tree/main/google-script";
+
+// --- Meteo (specifica v0.5) ------------------------------------------------
+
+// Tempo massimo di tutta la richiesta del meteo, connessione compresa
+// (§6.2): è una funzione secondaria, oltre 6 s la radio accesa costa più di
+// un dato vecchio di qualche ora.
+constexpr uint32_t WEATHER_TOTAL_TIMEOUT_MS = 6UL * 1000UL;
+
+// Corpo massimo della risposta del meteo: tre giorni occupano circa 2,3 KB.
+constexpr size_t WEATHER_MAX_BODY_BYTES = 16UL * 1024UL;
+
+// Si scarica un aggiornamento ogni 3 (§6.1): con il ciclo orario alle 00,
+// 03, 06... di ogni giorno, cioè 8 volte.
+constexpr uint32_t WEATHER_DOWNLOAD_EVERY = 3;
+
+// Oltre questa età i dati in memoria non si usano più (§6.3).
+constexpr int64_t WEATHER_MAX_AGE_S = 24LL * 60LL * 60LL;
+
+// Dati orari conservati: dalla mezzanotte di oggi a quella che chiude
+// domani, estremi compresi. Con il ritorno all'ora solare le ore sono 49,
+// quindi i dati 50.
+constexpr size_t WEATHER_POINTS = 50;
+
+// Soglie della visibilità in metri (§7.2), scelte per il progetto. Sotto le
+// prime tre la nebbia è molto fitta, fitta, rada. Oltre l'ultima la
+// visibilità contraddice un codice di nebbia e non le si crede.
+constexpr float VISIBILITY_VERY_DENSE_M = 50.0f;
+constexpr float VISIBILITY_DENSE_M = 200.0f;
+constexpr float VISIBILITY_FOG_M = 1000.0f;
+constexpr float VISIBILITY_MIST_MAX_M = 5000.0f;
+
+// Temperature oltre questo valore assoluto non sono plausibili (§6.2).
+constexpr float WEATHER_MAX_TEMP_C = 60.0f;
+
+// --- Ricerca della località (§5 della v0.5) --------------------------------
+
+// Tempo massimo di ogni ricerca, come il meteo.
+constexpr uint32_t PLACE_TOTAL_TIMEOUT_MS = 6UL * 1000UL;
+
+// Corpo massimo di una ricerca: 30 risultati occupano circa 11 KB. Si legge
+// un pezzo alla volta, quindi il limite non impegna memoria.
+constexpr size_t PLACE_MAX_BODY_BYTES = 32UL * 1024UL;
+
+// Risultati chiesti a Open-Meteo, prima di togliere doppioni e luoghi che
+// non sono centri abitati, e risultati mostrati: con il nome trovato e come
+// suggerimenti dopo un errore di battitura.
+constexpr unsigned PLACE_REQUEST_COUNT = 30;
+constexpr size_t PLACE_SHOWN_MAX = 10;
+constexpr size_t PLACE_SUGGESTIONS_MAX = 5;
+
+// Lettere della seconda ricerca, dopo un nome senza risultati (§5.3): gli
+// errori sono di solito più avanti.
+constexpr size_t PLACE_PREFIX_LETTERS = 4;
+
+// Testo da cercare: caratteri minimi e byte massimi (il comune italiano con
+// il nome più lungo ne ha 34).
+constexpr size_t PLACE_TEXT_MIN_CHARS = 3;
+constexpr size_t PLACE_TEXT_MAX_BYTES = 80;
+
+// Nome salvato, provincia e regione comprese.
+constexpr size_t PLACE_LABEL_MAX_BYTES = 160;

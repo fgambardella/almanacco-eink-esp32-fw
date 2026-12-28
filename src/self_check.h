@@ -10,7 +10,8 @@
 // risveglio con le costanti dell'ambiente normale, correzione con la deriva
 // stimata, stima dell'ora reale, controllo dopo l'NTP e validazione dei
 // pacchetti NTP costruiti a mano. Dalla v0.4 anche la logica degli eventi
-// (self_check_events, §8.1 della specifica v0.4).
+// (self_check_events, §8.1 della specifica v0.4), dalla v0.5 meteo e località
+// (self_check_weather, §9 della v0.5).
 
 #pragma once
 

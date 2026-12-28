@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Flavio Gambardella
 
-// Almanacco firmware v0.4.0 "Eventi del giorno".
+// Almanacco firmware v0.5.0 "Meteo del giorno".
 //
 // Dopo un'accensione o un RESET la cornice apre il portale di
 // configurazione della v0.2. Alla chiusura, se c'è una rete salvata,
@@ -9,7 +9,8 @@
 // risveglio dal timer poco dopo ogni ora piena (30 s; ogni 2 minuti, 2 s
 // dopo il minuto pari, nell'ambiente di prova rapida lolin_d32_fast),
 // collegamento alla rete, sincronizzazione dell'ora, eventi del giorno dal
-// calendario (se collegato), schermata di prova, di nuovo deep sleep. Ai risvegli dal timer il portale non si apre. Il sonno è
+// calendario (se collegato), meteo da Open-Meteo ogni 3 ore (se la località è
+// impostata), schermata di prova, di nuovo deep sleep. Ai risvegli dal timer il portale non si apre. Il sonno è
 // corretto con la deriva stimata del timer; se dopo l'NTP risulta che la
 // cornice è ancora prima dell'ora piena, torna a dormire senza aggiornare.
 // A ogni risveglio la seriale riporta i tempi della connessione, il ritardo
@@ -37,6 +38,8 @@
 #include "settings.h"
 #include "setup_check.h"
 #include "time_sync.h"
+#include "weather_source.h"
+#include "weather_summary.h"
 #include "wifi_portal.h"
 #endif
 
@@ -54,7 +57,7 @@ SET_LOOP_TASK_STACK_SIZE(12 * 1024);
 
 namespace {
 
-constexpr const char* kFirmwareBanner = "Almanacco firmware v0.4.0 eventi";
+constexpr const char* kFirmwareBanner = "Almanacco firmware v0.5.0 meteo";
 
 const char* resetReasonText(esp_reset_reason_t reason) {
   switch (reason) {
@@ -306,6 +309,43 @@ void formatEvents(char* out, size_t size, EventsStatus status, const event_sourc
   }
 }
 
+// Che cosa si è fatto del meteo in una veglia.
+enum class WeatherStatus : uint8_t { kNoPlace, kNotTried, kMemory, kTried };
+
+// Parte del meteo della riga riassuntiva (§8.3 della v0.5).
+void formatWeather(char* out, size_t size, WeatherStatus status, const weather_source::Result& r,
+                   bool usable) {
+  switch (status) {
+    case WeatherStatus::kNoPlace: snprintf(out, size, "meteo non impostato"); return;
+    case WeatherStatus::kNotTried:
+    case WeatherStatus::kMemory:
+      snprintf(out, size, usable ? "meteo in memoria" : "meteo non richiesto");
+      return;
+    case WeatherStatus::kTried: break;
+  }
+  if (r.ok) {
+    snprintf(out, size, "meteo OK %lu ms", static_cast<unsigned long>(r.totalMs));
+  } else {
+    char error[32];
+    weather_source::formatError(error, sizeof(error), r.error, r.httpStatus);
+    snprintf(out, size, "meteo ERRORE (%s)", error);
+  }
+}
+
+// Riga del meteo della schermata 2 (§8.1 della v0.5).
+String weatherResultLine(const settings::Settings& s, const wifi_portal::Outcome& portal) {
+  if (!s.hasPlace()) {
+    return "Meteo: localita' non impostata";
+  }
+  if (portal.weatherTried && !portal.weather.ok) {
+    char error[32];
+    weather_source::formatError(error, sizeof(error), portal.weather.error,
+                                portal.weather.httpStatus);
+    return String("Meteo: errore (") + error + ")";
+  }
+  return "Meteo: " + s.placeName;
+}
+
 // Annota un aggiornamento riuscito (§5.3 della v0.4). receivedAtUs è
 // l'istante di esp_timer in cui sono arrivati i dati: l'ora si ricava
 // adesso, tornando indietro del tempo trascorso, perché nel portale la
@@ -318,6 +358,11 @@ void recordUpdate(cycle_state::State& st, int64_t receivedAtUs) {
 
 void printCalendarStatus(const settings::Settings& s) {
   Serial.printf("Calendario: %s\n", s.hasCalendar() ? "collegato" : "non collegato");
+}
+
+// Il nome si stampa, le coordinate no (§8.3 della v0.5).
+void printPlaceStatus(const settings::Settings& s) {
+  Serial.printf("Localita' del meteo: %s\n", s.hasPlace() ? s.placeName.c_str() : "non impostata");
 }
 
 // Deriva stimata per la riga riassuntiva: "+1,27 %" o "non ancora misurata".
@@ -335,6 +380,7 @@ void formatEstimate(char* out, size_t size, const cycle_state::State& st) {
 // solo ASCII.
 void printWakeSummary(const cycle_state::State& st, cycle_state::Outcome outcome,
                       const time_sync::SyncResult& sync, NtpStatus ntp, const char* eventsText,
+                      const char* weatherText,
                       bool delayMeasured, int64_t delayUs, int64_t wakeAtUs) {
   char resultText[48] = "";
   // Un errore degli eventi è già nella loro parte della riga.
@@ -375,10 +421,11 @@ void printWakeSummary(const cycle_state::State& st, cycle_state::Outcome outcome
   time_sync::formatDecimal(sleepText, sizeof(sleepText),
                            scheduler::programmedSleepUs(realSleepUs, driftEstimatePct(st)) / 1e6, 1);
 
-  Serial.printf("Risveglio %lu (falliti %lu, anticipati %lu): %s%s, %s, radio accesa %s s, "
+  Serial.printf("Risveglio %lu (falliti %lu, anticipati %lu): %s%s, %s, %s, radio accesa %s s, "
                 "ritardo sull'ora %s, deriva stimata %s; prossimo alle %s (sonno %s s programmati)\n",
                 static_cast<unsigned long>(st.wakeCount), static_cast<unsigned long>(st.failedCount),
-                static_cast<unsigned long>(st.earlyCount), resultText, ntpText, eventsText, radioText, delayText,
+                static_cast<unsigned long>(st.earlyCount), resultText, ntpText, eventsText,
+                weatherText, radioText, delayText,
                 driftText, wakeText, sleepText);
 }
 
@@ -398,6 +445,7 @@ void printWakeSummary(const cycle_state::State& st, cycle_state::Outcome outcome
     Serial.println("Nessuna rete salvata");
   }
   printCalendarStatus(s);
+  printPlaceStatus(s);
 
   // Radio accesa e password dell'hotspot (generata al primo avvio).
   wifi_portal::startRadio(s);
@@ -463,7 +511,7 @@ void printWakeSummary(const cycle_state::State& st, cycle_state::Outcome outcome
   const int64_t wakeAtUs = planNextWakeUs(st);
   const String nextLine = nextUpdateLine(st, wakeAtUs);
   Serial.printf("Ingresso nel ciclo: %s\n", nextLine.c_str());
-  screens::showResult(ssid, setup, timeLine, nextLine);
+  screens::showResult(ssid, setup, weatherResultLine(s, outcome), timeLine, nextLine);
   scheduler::sleepUntil(wakeAtUs);
 }
 
@@ -571,6 +619,7 @@ bool correctIfEarly(cycle_state::State& st, int64_t nowUs, int64_t* wakeAtUs) {
   }
 
   printCalendarStatus(s);
+  printPlaceStatus(s);
   const bool linked = s.hasCalendar();
 
   // 3. Associazione, IP e DNS. generate_204 non si usa più nel ciclo.
@@ -616,6 +665,37 @@ bool correctIfEarly(cycle_state::State& st, int64_t nowUs, int64_t* wakeAtUs) {
     eventsStatus = EventsStatus::kTried;
   }
 
+  // 6 bis. Meteo, dopo gli eventi e comunque siano andati (§6.1 della v0.5).
+  //    La connessione di Google è già chiusa: mai due sessioni TLS insieme.
+  //    Se il riferimento manca ma l'ora è appena arrivata, vale il multiplo
+  //    appena passato. L'ora vera è quella interna solo dopo l'NTP.
+  const int64_t weatherNowS = (sync.ok ? time_sync::nowUs() : cycle_state::realNowUs()) / kUs;
+  const bool timeKnown = st.everSynced || sync.ok;
+  const int64_t weatherRefS =
+      referenceS != 0 ? referenceS
+                      : (timeKnown ? weatherNowS - weatherNowS % CYCLE_TIMING.intervalS : 0);
+  WeatherStatus weatherStatus = WeatherStatus::kNoPlace;
+  weather_source::Result weather;
+  if (s.hasPlace()) {
+    weatherStatus = WeatherStatus::kNotTried;
+    if (timeKnown && !willSleepAgain) {
+      const bool usable =
+          weather_summary::isUsable(st.forecast, s.place, weatherRefS, weatherNowS);
+      if (!weather_summary::shouldDownload(weatherRefS, CYCLE_TIMING.intervalS, st.weatherFailed,
+                                           usable)) {
+        weatherStatus = WeatherStatus::kMemory;
+      } else if (check.dnsOk()) {
+        weather = weather_source::fetch(s.place, weatherRefS, weatherNowS, st.forecast);
+        weatherStatus = WeatherStatus::kTried;
+        st.weatherFailed = !weather.ok;
+      } else {
+        // Scaricamento previsto ma rete assente: vale come fallito, così si
+        // riprova tra un'ora e non tra tre.
+        st.weatherFailed = true;
+      }
+    }
+  }
+
   // 7. WiFi spento prima di tutto il resto (§3 della v0.3), stampa
   //    dell'elenco compresa.
   radioOff();
@@ -623,6 +703,44 @@ bool correctIfEarly(cycle_state::State& st, int64_t nowUs, int64_t* wakeAtUs) {
   if (eventsStatus == EventsStatus::kTried) {
     event_view::print(events, list, refMin);
   }
+  // Calcolo del meteo, senza rete: dai dati appena arrivati o da quelli in
+  // memoria, anche quando WiFi, eventi o meteo sono falliti.
+  weather_summary::Lines weatherLines = {};
+  bool weatherUsable = false;
+  if (weatherStatus != WeatherStatus::kNoPlace && !willSleepAgain) {
+    if (weatherStatus == WeatherStatus::kTried) {
+      weather_source::print(weather, st.forecast);
+    }
+    weatherUsable = timeKnown &&
+                    weather_summary::isUsable(st.forecast, s.place, weatherRefS, weatherNowS);
+    weather_summary::Summary summary = {};
+    char dataTime[8] = "";
+    bool stale = false;
+    if (weatherUsable) {
+      summary = weather_summary::compute(st.forecast, weatherRefS);
+      time_sync::formatLocal(dataTime, sizeof(dataTime),
+                             static_cast<time_t>(st.forecast.fetchedS), "%H:%M");
+      stale = weather_summary::isStale(st.forecast, weatherRefS, CYCLE_TIMING.intervalS);
+      if (!weather.ok) {
+        // Dopo un fallimento il prossimo tentativo è al prossimo risveglio.
+        const int64_t nextS =
+            st.weatherFailed ? weatherRefS + CYCLE_TIMING.intervalS
+                             : weather_summary::nextDownloadS(weatherRefS, CYCLE_TIMING.intervalS);
+        char nextText[8];
+        time_sync::formatLocal(nextText, sizeof(nextText), static_cast<time_t>(nextS), "%H:%M");
+        Serial.printf("Meteo: dati in memoria delle %s, prossimo scaricamento alle %s\n", dataTime,
+                      nextText);
+      }
+      char text[192];
+      weather_summary::formatSerial(text, sizeof(text), summary);
+      Serial.printf("Meteo: %s\n", text);
+    } else {
+      Serial.println("Meteo: non disponibile");
+    }
+    weatherLines = weather_summary::buildLines(summary, stale ? dataTime : nullptr);
+  }
+  char weatherText[48];
+  formatWeather(weatherText, sizeof(weatherText), weatherStatus, weather, weatherUsable);
   char eventsText[64];
   formatEvents(eventsText, sizeof(eventsText), eventsStatus, events, events.ok ? list.total : 0);
 
@@ -653,6 +771,13 @@ bool correctIfEarly(cycle_state::State& st, int64_t nowUs, int64_t* wakeAtUs) {
   }
   cycle_state::addEventTimes(events);
   st.stats.radioMs.add(st.lastRadioMs);
+  if (weather.ok) {
+    st.stats.weatherMs.add(weather.totalMs);
+  }
+  if (!willSleepAgain) {
+    (weatherStatus == WeatherStatus::kTried ? st.stats.radioWeatherMs : st.stats.radioPlainMs)
+        .add(st.lastRadioMs);
+  }
 
   // Con il calendario collegato contano gli eventi, anche senza NTP; senza
   // calendario conta l'ora, come nella v0.3 (§5.3 della v0.4).
@@ -669,7 +794,7 @@ bool correctIfEarly(cycle_state::State& st, int64_t nowUs, int64_t* wakeAtUs) {
   //    riferimento si torna a dormire senza aggiornare (§5.4 della v0.3.1).
   int64_t wakeAtUs = 0;
   if (sync.ok && correctIfEarly(st, syncedNowUs, &wakeAtUs)) {
-    printWakeSummary(st, outcome, sync, ntp, eventsText, delayMeasured, delayUs, wakeAtUs);
+    printWakeSummary(st, outcome, sync, ntp, eventsText, weatherText, delayMeasured, delayUs, wakeAtUs);
     if (st.wakeCount % STATS_BLOCK_EVERY_WAKES == 0) {
       cycle_state::printStats();
     }
@@ -690,13 +815,13 @@ bool correctIfEarly(cycle_state::State& st, int64_t nowUs, int64_t* wakeAtUs) {
   }
 
   wakeAtUs = planNextWakeUs(st);
-  printWakeSummary(st, outcome, sync, ntp, eventsText, delayMeasured, delayUs, wakeAtUs);
+  printWakeSummary(st, outcome, sync, ntp, eventsText, weatherText, delayMeasured, delayUs, wakeAtUs);
   if (st.wakeCount % STATS_BLOCK_EVERY_WAKES == 0) {
     cycle_state::printStats();
   }
 
   // 11. Schermata 4. Un errore del display non ferma il ciclo (§6).
-  screens::showCycle(st, linked, list, refMin, nextUpdateLine(st, wakeAtUs));
+  screens::showCycle(st, linked, list, refMin, weatherLines, nextUpdateLine(st, wakeAtUs));
 
   // 12. Deep sleep fino al prossimo risveglio, calcolato prima del
   //     refresh: il sonno si accorcia della durata del refresh.

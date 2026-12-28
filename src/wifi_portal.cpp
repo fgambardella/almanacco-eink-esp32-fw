@@ -11,10 +11,13 @@
 
 #include <algorithm>
 #include <atomic>
+#include <memory>
+#include <new>
 #include <vector>
 
 #include "board_pins.h"
 #include "calendar_code.h"
+#include "place_search.h"
 #include "portal_page.h"
 #include "screens.h"
 
@@ -87,6 +90,10 @@ String g_checkPass;
 // cosa ha chiesto la pagina.
 enum class CalendarAction : uint8_t { kKeep, kNew, kRemove };
 CalendarAction g_calAction = CalendarAction::kKeep;
+// Località: testo da cercare dopo la prova (vuoto = niente ricerca) e
+// richiesta di rimuoverla.
+String g_checkPlace;
+bool g_checkPlaceRemove = false;
 String g_checkCalUrl;
 String g_checkCalKey;
 // Scritto dal task della prova prima di passare a kDone; letto dal task
@@ -107,6 +114,94 @@ CalendarOutcome g_calOutcome = CalendarOutcome::kUnchanged;
 // Configurazione completata: l'hotspot si spegne dopo PORTAL_RESULT_SHOW_MS.
 bool g_closing = false;
 uint32_t g_closingAtMs = 0;
+
+// --- Località del meteo (§5 della v0.5) --------------------------------------
+//
+// Dopo la prova del WiFi e del calendario la cornice cerca il testo scritto,
+// la pagina mostra l'elenco e l'utente sceglie o salta: solo allora l'hotspot
+// si può spegnere. Ricerca e prova del meteo usano il TLS e sono bloccanti,
+// quindi girano in un task come la prova di connettività.
+
+enum class PlacePhase : uint8_t {
+  kNone,       // nessuna ricerca richiesta
+  kSearching,  // task al lavoro
+  kChoosing,   // elenco, "nessun comune" o errore: tocca all'utente
+  kTesting,    // località salvata, prova del meteo in corso
+  kTested,     // prova del meteo finita
+  kSkipped,
+  kSaveFailed,  // flash non scritta
+};
+PlacePhase g_placePhase = PlacePhase::kNone;
+bool g_placeRemoved = false;  // rimossa in questa configurazione
+String g_placeQuery;          // testo della ricerca, da rimostrare nella pagina
+// Numero della ricerca: la pagina lo rimanda con la scelta, così una scelta
+// fatta su un elenco vecchio non prende la riga sbagliata di quello nuovo.
+uint32_t g_placeSearchId = 0;
+// Scritti dal task mentre g_placeTaskRunning è vero, letti dal task
+// principale solo dopo.
+std::atomic<bool> g_placeTaskRunning{false};
+place_search::Result g_placeResult;
+weather_source::Result g_weatherResult;
+bool g_weatherTried = false;
+
+void placeSearchTask(void* /*arg*/) {
+  g_placeResult = place_search::search(g_placeQuery);
+  g_placeTaskRunning.store(false);
+  vTaskDelete(nullptr);
+}
+
+void weatherTestTask(void* /*arg*/) {
+  // I dati di prova si buttano: al primo risveglio la memoria RTC riparte da
+  // zero e il meteo si scarica di nuovo. Fuori dallo stack del task.
+  std::unique_ptr<weather_source::Forecast> forecast(new (std::nothrow) weather_source::Forecast());
+  weather_source::Result r;
+  if (forecast) {
+    // Senza ora di riferimento: l'ora può non essere ancora sincronizzata.
+    r = weather_source::fetch(g_settings->place, 0, 0, *forecast);
+    weather_source::print(r, *forecast);
+  } else {
+    r.error = weather_source::Error::kConnection;
+  }
+  g_weatherResult = r;
+  forecast.reset();  // vTaskDelete() non esegue i distruttori
+  g_placeTaskRunning.store(false);
+  vTaskDelete(nullptr);
+}
+
+bool startPlaceTask(TaskFunction_t task, PlacePhase phase) {
+  g_placeTaskRunning.store(true);
+  if (xTaskCreatePinnedToCore(task, "place", kCheckTaskStack, nullptr, 1, nullptr,
+                              ARDUINO_RUNNING_CORE) != pdPASS) {
+    Serial.println("ERRORE: impossibile avviare il task della localita'");
+    g_placeTaskRunning.store(false);
+    return false;
+  }
+  g_placePhase = phase;
+  return true;
+}
+
+void startPlaceSearch(const String& query) {
+  g_placeQuery = query;
+  ++g_placeSearchId;
+  g_placeResult = place_search::Result();
+  if (!startPlaceTask(placeSearchTask, PlacePhase::kSearching)) {
+    // La pagina mostra l'errore con "Riprova" e "Salta".
+    g_placeResult.error = weather_source::Error::kConnection;
+    g_placePhase = PlacePhase::kChoosing;
+  }
+}
+
+// true finché l'utente deve ancora scegliere o la cornice sta lavorando.
+bool placePending() {
+  return g_placePhase == PlacePhase::kSearching || g_placePhase == PlacePhase::kChoosing ||
+         g_placePhase == PlacePhase::kTesting;
+}
+
+void resetPlace() {
+  g_placePhase = PlacePhase::kNone;
+  g_placeRemoved = false;
+  g_placeResult = place_search::Result();
+}
 
 void onCheckStep(Step step) {
   g_checkStep.store(static_cast<uint8_t>(step));
@@ -190,6 +285,47 @@ CalendarOutcome applyCalendar() {
   return CalendarOutcome::kSaved;
 }
 
+// Se non c'è più nulla da fare o da correggere, avvia lo spegnimento
+// dell'hotspot. Con un codice del calendario rifiutato resta aperto, così si
+// corregge subito senza RESET (scelta di Flavio, 27/12/2026).
+void closeIfComplete() {
+  g_closing = g_wifiSaved && !placePending() && !calendarRejected() &&
+              g_calOutcome != CalendarOutcome::kSaveFailed &&
+              g_placePhase != PlacePhase::kSaveFailed;
+  g_closingAtMs = millis();
+}
+
+// Dopo la prova del WiFi, comunque sia andato il calendario (§5.4 della
+// v0.5): rimuove la località o ne cerca una nuova.
+void applyPlace() {
+  if (g_checkPlaceRemove) {
+    if (settings::clearPlace()) {
+      g_settings->placeName = "";
+      g_settings->place = {0, 0};
+      g_placeRemoved = true;
+      Serial.println("Localita' del meteo rimossa");
+    } else {
+      Serial.println("ERRORE: localita' del meteo non rimossa dalla flash");
+      g_placePhase = PlacePhase::kSaveFailed;
+    }
+  } else if (g_checkPlace.length() > 0) {
+    startPlaceSearch(g_checkPlace);
+  }
+}
+
+// Fine di un task della località: la ricerca passa la mano all'utente, la
+// prova del meteo chiude la configurazione qualunque sia l'esito.
+void handlePlaceTaskDone() {
+  touchActivity();
+  if (g_placePhase == PlacePhase::kSearching) {
+    g_placePhase = PlacePhase::kChoosing;
+  } else {
+    g_weatherTried = true;
+    g_placePhase = PlacePhase::kTested;
+    closeIfComplete();
+  }
+}
+
 // Chiamata dal ciclo principale quando la prova è finita: salva le
 // credenziali solo se nome e password sono giusti (passi 1-2, §5.4.4), poi
 // il collegamento al calendario.
@@ -203,13 +339,11 @@ void handleCheckDone() {
       g_wifiSaved = true;
       Serial.printf("Rete salvata: %s\n", g_checkSsid.c_str());
       g_calOutcome = applyCalendar();
-      // Con un codice sbagliato, nuovo o già salvato, l'hotspot resta aperto,
-      // così si corregge subito senza RESET (scelta di Flavio, 27/12/2026).
-      g_closing = !calendarRejected() && g_calOutcome != CalendarOutcome::kSaveFailed;
+      applyPlace();
+      closeIfComplete();
       if (calendarRejected() && g_calOutcome == CalendarOutcome::kUnchanged) {
         Serial.println("Codice del calendario salvato rifiutato da Google: hotspot aperto per correggerlo");
       }
-      g_closingAtMs = millis();
     } else {
       Serial.println("ERRORE: impossibile salvare la rete nella flash");
       WiFi.disconnect();
@@ -233,7 +367,7 @@ std::vector<Network> g_networks;
 bool g_scanning = false;
 
 void startScan() {
-  if (g_scanning || g_checkState.load() == CheckState::kRunning) {
+  if (g_scanning || g_checkState.load() == CheckState::kRunning || g_placeTaskRunning.load()) {
     return;
   }
   // Scansione asincrona: il server web continua a rispondere nel frattempo.
@@ -360,6 +494,33 @@ const char* calendarOutcomeCode(CalendarOutcome outcome) {
   return "unchanged";
 }
 
+// Motivo di un errore di Open-Meteo, per la pagina.
+const char* weatherErrorCode(weather_source::Error error) {
+  using WeatherError = weather_source::Error;
+  switch (error) {
+    case WeatherError::kNone: return "none";
+    case WeatherError::kConnection: return "connection";
+    case WeatherError::kTimeout: return "timeout";
+    case WeatherError::kQuota: return "quota";
+    case WeatherError::kHttpStatus: return "http";
+    case WeatherError::kInvalidResponse: return "invalid";
+  }
+  return "none";
+}
+
+const char* placePhaseCode() {
+  switch (g_placePhase) {
+    case PlacePhase::kNone: return g_placeRemoved ? "removed" : "none";
+    case PlacePhase::kSearching: return "searching";
+    case PlacePhase::kChoosing: return "choosing";
+    case PlacePhase::kTesting: return "testing";
+    case PlacePhase::kTested: return "tested";
+    case PlacePhase::kSkipped: return "skipped";
+    case PlacePhase::kSaveFailed: return "save_failed";
+  }
+  return "none";
+}
+
 uint32_t elapsedSince(uint32_t startMs) {
   return millis() - startMs;
 }
@@ -368,12 +529,50 @@ uint32_t remainingMs(uint32_t elapsed, uint32_t limit) {
   return elapsed >= limit ? 0 : limit - elapsed;
 }
 
+// Località per la pagina. L'elenco va solo mentre si sceglie, e senza
+// coordinate: la pagina rimanda la posizione nell'elenco (§5.2 della v0.5).
+void appendPlaceJson(String& out) {
+  out += ",\"place\":{\"phase\":\"";
+  out += placePhaseCode();
+  out += "\",\"query\":";
+  appendJsonString(out, g_placeQuery);
+  appendJsonField(out, "id", g_placeSearchId);
+  if (g_placePhase == PlacePhase::kChoosing) {
+    out += ",\"error\":\"";
+    out += weatherErrorCode(g_placeResult.error);
+    out += '"';
+    appendJsonField(out, "http_status", g_placeResult.httpStatus);
+    out += ",\"postcode\":";
+    out += place_search::isPostcode(g_placeQuery) ? "true" : "false";
+    out += ",\"suggestions\":";
+    out += g_placeResult.suggestions ? "true" : "false";
+    out += ",\"results\":[";
+    for (size_t i = 0; i < g_placeResult.places.size(); ++i) {
+      const place_search::Place& p = g_placeResult.places[i];
+      out += i > 0 ? ",{\"name\":" : "{\"name\":";
+      appendJsonString(out, p.name);
+      out += ",\"province\":";
+      appendJsonString(out, p.province);
+      out += ",\"region\":";
+      appendJsonString(out, p.region);
+      out += '}';
+    }
+    out += ']';
+  } else if (g_placePhase == PlacePhase::kTested) {
+    out += ",\"error\":\"";
+    out += weatherErrorCode(g_weatherResult.error);
+    out += '"';
+    appendJsonField(out, "http_status", g_weatherResult.httpStatus);
+  }
+  out += '}';
+}
+
 // Stato per la pagina. Contiene il nome della rete salvata ma MAI la sua
 // password (§5.2), e dice se il calendario è collegato ma MAI codice, URL o
 // chiave, nemmeno mascherati (§5.1 della v0.4).
 String stateJson() {
   String out;
-  out.reserve(896);
+  out.reserve(1536);
   out += "{\"saved\":";
   if (g_settings->hasWifi()) {
     appendJsonString(out, g_settings->wifiSsid);
@@ -382,6 +581,13 @@ String stateJson() {
   }
   out += ",\"linked\":";
   out += g_settings->hasCalendar() ? "true" : "false";
+  out += ",\"place_saved\":";
+  if (g_settings->hasPlace()) {
+    appendJsonString(out, g_settings->placeName);
+  } else {
+    out += "null";
+  }
+  appendPlaceJson(out);
   out += ",\"guide\":";
   appendJsonString(out, CALENDAR_GUIDE_URL);
   appendJsonField(out, "idle_s", AP_IDLE_TIMEOUT_MS / 1000);
@@ -417,6 +623,8 @@ String stateJson() {
     out += g_checkResult.linked ? "true" : "false";
     out += ",\"tried\":";
     out += g_checkResult.eventsTried ? "true" : "false";
+    out += ",\"rejected\":";
+    out += calendarRejected() ? "true" : "false";
     out += ",\"outcome\":\"";
     out += calendarOutcomeCode(g_calOutcome);
     out += "\",\"error\":\"";
@@ -520,10 +728,90 @@ void handleScan() {
   sendJson(200, scanJson());
 }
 
+// Controlla un testo già pulito; se non va bene risponde alla pagina.
+bool checkPlaceText(const String& text) {
+  if (place_search::charCount(text) < PLACE_TEXT_MIN_CHARS) {
+    sendJsonError(400, "place_short");
+    return false;
+  }
+  if (text.length() > PLACE_TEXT_MAX_BYTES) {
+    sendJsonError(400, "place_long");
+    return false;
+  }
+  return true;
+}
+
+// Le tre risposte dell'utente all'elenco. Valgono solo mentre si sceglie.
+bool requireChoosing() {
+  touchActivity();
+  if (g_placePhase != PlacePhase::kChoosing) {
+    sendJsonError(409, "busy");
+    return false;
+  }
+  return true;
+}
+
+// "Cerca di nuovo" e "Riprova": senza ripetere la prova del WiFi.
+void handlePlaceSearch() {
+  if (!requireChoosing()) {
+    return;
+  }
+  const String text = place_search::cleanText(server.arg("q"));
+  if (!checkPlaceText(text)) {
+    return;
+  }
+  startPlaceSearch(text);
+  sendJson(202, "{\"ok\":true}");
+}
+
+// "Usa questa località": l'unico punto in cui una località si salva.
+void handlePlaceChoose() {
+  if (!requireChoosing()) {
+    return;
+  }
+  const String index = server.arg("i");
+  const long i = index.toInt();
+  // toInt() dà 0 anche per un testo che non è un numero.
+  if (server.arg("id") != String(g_placeSearchId) || index != String(i) || i < 0 ||
+      static_cast<size_t>(i) >= g_placeResult.places.size()) {
+    sendJsonError(400, "place_index");
+    return;
+  }
+  const place_search::Place chosen = g_placeResult.places[static_cast<size_t>(i)];
+  const String name = place_search::label(chosen);
+  if (!settings::savePlace(name, chosen.location)) {
+    Serial.println("ERRORE: impossibile salvare la localita' nella flash");
+    g_placePhase = PlacePhase::kSaveFailed;
+    sendJsonError(500, "place_save");
+    return;
+  }
+  g_settings->placeName = name;
+  g_settings->place = chosen.location;
+  Serial.printf("Localita' salvata: %s\n", name.c_str());
+  // La località è già salvata: viene da Open-Meteo, quindi è buona anche se
+  // la prova del meteo fallisce.
+  if (!startPlaceTask(weatherTestTask, PlacePhase::kTesting)) {
+    g_weatherResult = weather_source::Result();
+    g_weatherResult.error = weather_source::Error::kConnection;
+    handlePlaceTaskDone();
+  }
+  sendJson(202, "{\"ok\":true}");
+}
+
+void handlePlaceSkip() {
+  if (!requireChoosing()) {
+    return;
+  }
+  Serial.println("Localita': scelta saltata, resta quella di prima");
+  g_placePhase = PlacePhase::kSkipped;
+  closeIfComplete();
+  sendJson(202, "{\"ok\":true}");
+}
+
 void handleConnect() {
   touchActivity();
   const CheckState state = g_checkState.load();
-  if (state == CheckState::kRunning || g_closing) {
+  if (state == CheckState::kRunning || g_placeTaskRunning.load() || g_closing) {
     sendJsonError(409, "busy");
     return;
   }
@@ -587,6 +875,22 @@ void handleConnect() {
     calUrl = g_settings->calUrl;
     calKey = g_settings->calKey;
   }
+
+  // Località (§5.1 della v0.5): il testo si controlla qui, la ricerca si fa
+  // dopo la prova. Campo vuoto = la località salvata resta com'è.
+  const String place = place_search::cleanText(server.arg("place"));
+  const bool removePlace = server.arg("place_remove") == "1";
+  if (place.length() > 0 && removePlace) {
+    sendJsonError(400, "place_and_remove");
+    return;
+  }
+  if (place.length() > 0 && !checkPlaceText(place)) {
+    return;
+  }
+  resetPlace();
+  g_checkPlace = place;
+  g_checkPlaceRemove = removePlace;
+
   g_calAction = action;
   g_checkCalUrl = calUrl;
   g_checkCalKey = calKey;
@@ -708,6 +1012,9 @@ Outcome run(settings::Settings& s) {
   server.on("/api/state", HTTP_GET, handleState);
   server.on("/api/scan", HTTP_GET, handleScan);
   server.on("/api/connect", HTTP_POST, handleConnect);
+  server.on("/api/place/search", HTTP_POST, handlePlaceSearch);
+  server.on("/api/place/choose", HTTP_POST, handlePlaceChoose);
+  server.on("/api/place/skip", HTTP_POST, handlePlaceSkip);
   server.onNotFound(handleNotFound);
   server.begin();
 
@@ -735,6 +1042,10 @@ Outcome run(settings::Settings& s) {
     if (state == CheckState::kDone && !g_doneHandled) {
       handleCheckDone();
     }
+    if ((g_placePhase == PlacePhase::kSearching || g_placePhase == PlacePhase::kTesting) &&
+        !g_placeTaskRunning.load()) {
+      handlePlaceTaskDone();
+    }
 
     // L'istante dell'ultima attività va letto PRIMA di millis(): se un
     // evento lo aggiornasse tra le due letture, la differenza diventerebbe
@@ -751,9 +1062,11 @@ Outcome run(settings::Settings& s) {
         reason = "configurazione completata";
         outcome.configured = true;
       }
-    } else if (state != CheckState::kRunning) {
-      // Durante una prova si aspetta la sua fine (al massimo ~45 s), anche
-      // oltre i limiti: interromperla lascerebbe la radio a metà.
+    } else if (state != CheckState::kRunning && !g_placeTaskRunning.load()) {
+      // Durante una prova o una ricerca si aspetta la sua fine (al massimo
+      // ~45 s), anche oltre i limiti: interromperla lascerebbe la radio a
+      // metà. Mentre l'utente sceglie la località i limiti valgono: allo
+      // scadere resta quella di prima.
       if (onFor >= AP_MAX_ON_MS) {
         reason = "tetto massimo raggiunto";
       } else if (idleFor >= AP_IDLE_TIMEOUT_MS) {
@@ -783,6 +1096,8 @@ Outcome run(settings::Settings& s) {
     outcome.ssid = g_settings->wifiSsid;
     outcome.check = g_checkResult;
   }
+  outcome.weatherTried = g_weatherTried;
+  outcome.weather = g_weatherResult;
   return outcome;
 }
 

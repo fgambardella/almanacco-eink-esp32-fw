@@ -5,7 +5,6 @@
 
 #include <Arduino.h>
 #include <ArduinoJson.h>
-#include <NetworkClientSecure.h>
 #include <esp_timer.h>
 
 #include <string.h>
@@ -14,8 +13,8 @@
 #include <new>
 
 #include "calendar_code.h"
-#include "connectivity_check.h"
 #include "http_reader.h"
+#include "https_client.h"
 
 // Con il log "verbose" il core può stampare il contenuto delle connessioni,
 // quindi la chiave e l'indirizzo monouso (§5.6: non compaiono mai).
@@ -36,7 +35,6 @@ constexpr const char* kScheme = "https://";
 constexpr const char* kScriptHost = "script.google.com";
 constexpr const char* kContentHost = "script.googleusercontent.com";
 constexpr const char* kLoginHost = "accounts.google.com";
-constexpr uint16_t kHttpsPort = 443;
 constexpr int kFormatVersion = 1;
 
 // --- Interpretazione --------------------------------------------------------
@@ -156,96 +154,24 @@ Error scriptError(const char* code, const char** known) {
 
 // --- Connessione ------------------------------------------------------------
 
-// Tempo che resta di quello complessivo.
-class Deadline {
- public:
-  Deadline() : start_(millis()) {}
-  uint32_t elapsed() const { return millis() - start_; }
-  uint32_t remaining() const {
-    const uint32_t e = elapsed();
-    return e >= EVENTS_TOTAL_TIMEOUT_MS ? 0 : EVENTS_TOTAL_TIMEOUT_MS - e;
-  }
-  bool expired() const { return remaining() == 0; }
-
- private:
-  uint32_t start_;
-};
-
-// Una connessione completa: DNS, TLS, richiesta, risposta, chiusura. Alla
-// fine la sessione TLS è liberata, così le due connessioni non stanno mai
-// insieme in memoria (§5.4.2). Del corpo si legge solo quello di un 200.
-Error exchange(const char* host, const String& request, const Deadline& deadline,
+// Una connessione completa, chiusa alla fine: così le due di questa richiesta
+// non stanno mai insieme in memoria (§5.4.2). Del corpo si legge solo quello
+// di un 200.
+Error exchange(const char* host, const String& request, const https_client::Deadline& deadline,
                http_reader::Reader& reader, bool* connected) {
-  // Risolviamo noi il nome, con il nostro timeout, e passiamo l'indirizzo:
-  // connect(nome) userebbe i tempi interni di lwIP. Il nome serve comunque al
-  // TLS, che lo confronta con quello scritto nel certificato.
-  uint32_t address = 0;
-  if (!connectivity_check::resolveName(
-          host, std::min<uint32_t>(EVENTS_DNS_TIMEOUT_MS, deadline.remaining()), false, &address)) {
-    Serial.printf("Eventi: nome non risolto %s\n", host);
-    return deadline.expired() ? Error::kTimeout : Error::kConnection;
+  https_client::Connection connection("Eventi", deadline, reader);
+  https_client::Status status = connection.open(host, request);
+  *connected = *connected || connection.connected();
+  if (status == https_client::Status::kOk) {
+    status = connection.readAll();
   }
-
-  // Sullo heap: con il contesto TLS non è piccolo, e lo stack serve allo
-  // scambio delle chiavi.
-  std::unique_ptr<NetworkClientSecure> client(new (std::nothrow) NetworkClientSecure());
-  if (!client) {
-    return Error::kConnection;
+  switch (status) {
+    case https_client::Status::kOk: return Error::kNone;
+    case https_client::Status::kConnection: return Error::kConnection;
+    case https_client::Status::kTimeout: return Error::kTimeout;
+    case https_client::Status::kInvalidResponse: break;
   }
-  // Certificato verificato con il bundle del core. Disattivare la verifica è
-  // vietato (§5.4.1): chiunque sulla rete potrebbe leggere chiave ed eventi.
-  client->useBuiltinCACertBundle();
-  const uint32_t left = std::max<uint32_t>(deadline.remaining(), 1);
-  client->setTimeout(left);
-  // In secondi interi, arrotondati per difetto per stare nel tempo totale.
-  client->setHandshakeTimeout(std::max<uint32_t>(left / 1000, 1));
-  if (!client->connect(IPAddress(address), kHttpsPort, host, nullptr, nullptr, nullptr)) {
-    if (deadline.remaining() < 1000) {
-      return Error::kTimeout;
-    }
-    char text[100] = {};
-    const int code = client->lastError(text, sizeof(text));
-    Serial.printf("Eventi: connessione sicura a %s non riuscita (codice %d: %s)\n", host, code, text);
-    return Error::kConnection;
-  }
-  *connected = true;
-
-  client->setTimeout(std::max<uint32_t>(deadline.remaining(), 1));
-  if (client->write(reinterpret_cast<const uint8_t*>(request.c_str()), request.length()) !=
-      request.length()) {
-    client->stop();
-    return deadline.expired() ? Error::kTimeout : Error::kConnection;
-  }
-
-  uint8_t buffer[512];
-  bool timedOut = false;
-  while (!reader.failed() && !reader.done() && !(reader.headersDone() && reader.status() != 200)) {
-    if (deadline.expired()) {
-      timedOut = true;
-      break;
-    }
-    if (client->available() > 0) {
-      const int n = client->read(buffer, sizeof(buffer));
-      if (n > 0) {
-        reader.feed(buffer, static_cast<size_t>(n));
-      }
-    } else if (!client->connected()) {
-      reader.finish();
-      break;
-    } else {
-      delay(5);
-    }
-  }
-  client->stop();
-  if (timedOut) {
-    return Error::kTimeout;
-  }
-  if (reader.failed()) {
-    // Senza nemmeno la riga di stato è caduta la connessione; altrimenti la
-    // risposta è incompleta, malformata o oltre EVENTS_MAX_BODY_BYTES.
-    return reader.status() == 0 ? Error::kConnection : Error::kInvalidResponse;
-  }
-  return Error::kNone;
+  return Error::kInvalidResponse;
 }
 
 bool isRedirect(int status) {
@@ -253,7 +179,7 @@ bool isRedirect(int status) {
 }
 
 // Le due richieste del §5.4. Scrive in r tempi e codice HTTP.
-Error request(const event_source::Link& link, const char* date, const Deadline& deadline,
+Error request(const event_source::Link& link, const char* date, const https_client::Deadline& deadline,
               EventList& out, event_source::Result& r, const char** scriptCode) {
   // Ricontrollato qui: la chiave non deve mai partire verso un altro host,
   // nemmeno se la flash contenesse un indirizzo rovinato.
@@ -425,7 +351,7 @@ Result fetch(const Link& link, const char* date, EventList& out) {
   }
   Result r;
   const char* scriptCode = nullptr;
-  const event_source_google::Deadline deadline;
+  const https_client::Deadline deadline(EVENTS_TOTAL_TIMEOUT_MS);
   r.error = event_source_google::request(link, date, deadline, out, r, &scriptCode);
   r.ok = r.error == Error::kNone;
   r.totalMs = deadline.elapsed();

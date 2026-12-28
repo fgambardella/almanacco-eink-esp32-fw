@@ -19,7 +19,7 @@ Questa specifica descrive **solo il comportamento** della v0.5. Parte dal firmwa
 
 - La cornice chiede il meteo **direttamente a Open-Meteo**, ogni 3 ore, e conserva i valori orari in memoria RTC.
 - A ogni aggiornamento calcola, senza rete, le condizioni peggiori **da adesso a fine giornata** e le mostra sulla schermata di prova.
-- La località si imposta nella pagina di configurazione, scrivendo il comune o il CAP e **scegliendo da un elenco**.
+- La località si imposta nella pagina di configurazione, scrivendo il comune e **scegliendo da un elenco**.
 - Lo script Google legge i calendari più in fretta (§3).
 
 Il meteo è una **funzione secondaria e un'indicazione di massima**: se manca o è lento, tutto il resto funziona e si mostra lo stesso.
@@ -90,7 +90,7 @@ Campi nuovi: `met_nome` (nome da mostrare), `met_lat` e `met_lon` (arrotondate a
 
 Dopo la sezione "Calendario":
 - stato: "Località: Frosinone (FR, Lazio)" oppure "Località non impostata";
-- campo **"Comune o CAP"**. Se è vuoto, la località salvata resta com'è;
+- campo **"Comune"**. Se è vuoto, la località salvata resta com'è;
 - se c'è una località salvata, casella "Rimuovi la località"; campo compilato e casella insieme sono rifiutati con un messaggio.
 
 La località è **facoltativa** e indipendente dal calendario. Si può cambiare da sola, senza riscrivere password del WiFi o codice del calendario.
@@ -112,9 +112,9 @@ La pagina invia la posizione nell'elenco, non le coordinate; la cornice usa quel
 La ricerca di Open-Meteo confronta l'**inizio** del nome, ignorando maiuscole e accenti: trova "Frosin", non "Frosinome". Quindi:
 
 1. testo ripulito da spazi ai bordi e doppi; minimo 3 caratteri;
-2. **CAP** (5 cifre): una sola ricerca, senza correzioni;
+2. **CAP** (5 cifre): accettato ma non proposto nella pagina, perché Open-Meteo ne conosce pochi (§12). Una sola ricerca, senza correzioni; senza risultati: `Nessun comune trovato per "03100". Scrivi il nome del comune.`;
 3. **nome senza risultati**: una sola seconda ricerca con le **prime 4 lettere** (3 se il testo ne ha 4), fino a 30 risultati, ordinati per somiglianza con il testo scritto (distanza di edit, senza maiuscole e accenti; a parità, più abitanti). La pagina mostra i primi 5 sotto: `Nessun comune trovato per "Frosinome". Forse cercavi:`
-4. **ancora nulla**: "Nessun comune trovato. Controlla le prime lettere oppure scrivi il CAP." con il campo già pronto per riprovare, senza ripetere la prova del WiFi.
+4. **ancora nulla**: "Nessun comune trovato. Controlla le prime lettere e riprova." con il campo già pronto per riprovare, senza ripetere la prova del WiFi.
 
 Il testo dell'utente va codificato nell'URL e protetto quando si ripete nella pagina.
 
@@ -330,7 +330,7 @@ Riga finale `Verifiche: N OK, M ERRORE`. Chi implementa può aggiungere casi, no
 2. **Verifiche automatiche** del firmware: tutte `OK`.
 3. **Aggiornamento senza perdite**: dopo il caricamento senza erase, WiFi e calendario sono ancora salvati.
 4. **Località giusta**: comune scritto bene, scelta dall'elenco, "Meteo: OK".
-5. **Errori di battitura**: errore in fondo al nome (compare "Forse cercavi"), errore nelle prime lettere (messaggio con il suggerimento del CAP), CAP valido. In nessun caso si salva qualcosa senza la scelta.
+5. **Errori di battitura**: errore in fondo al nome (compare "Forse cercavi"), errore nelle prime lettere (messaggio "Controlla le prime lettere e riprova"), CAP conosciuto (47121, Forlì). In nessun caso si salva qualcosa senza la scelta.
 6. **Salta**: la località precedente resta com'è.
 7. **Ciclo**: almeno 12 risvegli, con scaricamento solo ogni 3. Annotare tempo del meteo, radio accesa con e senza scaricamento, memoria libera minima.
 8. **Contenuto**: valori confrontati con la risposta di Open-Meteo aperta nel browser per le stesse coordinate.
@@ -352,7 +352,7 @@ Riga finale `Verifiche: N OK, M ERRORE`. Chi implementa può aggiungere casi, no
 | Sintomo | Cause probabili |
 | --- | --- |
 | `quota esaurita` | IP della linea condiviso con altri utenti (possibile su rete mobile): annotare quanto spesso capita |
-| Comune giusto non trovato | Provare il CAP o solo le prime lettere |
+| Comune giusto non trovato | Provare solo le prime lettere |
 | "Nebbia" senza livello mentre Open-Meteo dà ottima visibilità | Codice e visibilità in disaccordo (§7.2): previsto |
 | `Meteo non disponibile` dopo RESET | Normale fino al primo scaricamento riuscito |
 
@@ -360,8 +360,8 @@ Riga finale `Verifiche: N OK, M ERRORE`. Chi implementa può aggiungere casi, no
 
 - **Terza connessione HTTPS** 8 volte al giorno: aumento della radio accesa da misurare qui.
 - **Limite per indirizzo IP** di Open-Meteo: motivo per cui il meteo non passa dallo script Google. Il router di casa è 4G e il suo IP pubblico potrebbe essere condiviso: rischio minore, non verificato.
-- **Errore nelle prime lettere del comune**: non si corregge da solo; si riprova o si usa il CAP. Se nelle prove con utenti non tecnici risultasse un problema, si valuta un elenco dei comuni dentro la pagina, che occupa flash.
-- **CAP**: Open-Meteo dichiara di accettarlo, ma non ne documenta la copertura: da verificare nel caso 5.
+- **Errore nelle prime lettere del comune**: non si corregge da solo; si riprova. Se nelle prove con utenti non tecnici risultasse un problema, si valuta un elenco dei comuni dentro la pagina, che occupa flash.
+- **CAP**: Open-Meteo dichiara di accettarlo, ma il 28/12/2026 ne riconosceva solo 3 su 21 provati in Italia. Per questo la pagina non lo propone.
 - **Uso commerciale**: l'API gratuita non è ammessa per il prodotto.
 - **Soglie della nebbia**: scelte per il progetto, modificabili come costanti.
 
@@ -374,6 +374,7 @@ Riga finale `Verifiche: N OK, M ERRORE`. Chi implementa può aggiungere casi, no
 | 0.5.0 | 28/12/2026 | Dopo il confronto con le osservazioni di Linate: "foschia" solo da 1 a 5 km; oltre 5 km con codice di nebbia si scrive "nebbia" senza livello (§7.2, §9, §11) |
 | 0.5.0 | 28/12/2026 | Script Google: confronto automatico di tre versioni della lettura, compreso il servizio Calendar avanzato, con eventi di prova su date fisse (§3, §10, §11) |
 | 0.5.0 | 28/12/2026 | Script Google: esito delle misure e scelta della versione D, servizio Calendar avanzato con la risposta all'invito di chi esegue lo script (§3) |
+| 0.5.0 | 28/12/2026 | Decisione di Flavio: CAP tolto da etichette e messaggi, perché Open-Meteo ne riconosce pochi (§1, §5.1, §5.3, §10, §11, §12) |
 
 ## Appendice A. Dati reali per le verifiche
 

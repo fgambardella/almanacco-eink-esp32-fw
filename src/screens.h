@@ -16,6 +16,7 @@
 #include "cycle_state.h"
 #include "event_source.h"
 #include "setup_check.h"
+#include "weather_summary.h"
 
 namespace screens {
 
@@ -33,10 +34,12 @@ RefreshOutcome showBlank();
 RefreshOutcome showInstructions(const String& apSsid, const String& apPass);
 
 // Schermata 2 "Esito" della prova sulla rete wifiSsid, calendario compreso.
+// weatherLine è la riga "Meteo: ..." (§8.1 della v0.5).
 // timeLine dice se l'ora è arrivata (vuota se la prova è fallita prima);
 // nextUpdateLine è la riga "Prossimo aggiornamento: ..." (§6 della v0.3).
 RefreshOutcome showResult(const String& wifiSsid, const setup_check::Outcome& result,
-                          const String& timeLine, const String& nextUpdateLine);
+                          const String& weatherLine, const String& timeLine,
+                          const String& nextUpdateLine);
 
 // Schermata 3 "Configurazione non completata".
 RefreshOutcome showNotConfigured();
@@ -45,9 +48,10 @@ RefreshOutcome showNotConfigured();
 // aggiornamento riuscito elenca gli eventi non ancora conclusi all'ora piena
 // di riferimento (refMin, -1 se manca); dopo un errore dice che non sono
 // disponibili e non mostra mai un elenco. linked = calendario collegato: se
-// non lo è, la schermata è quella della v0.3.1.
+// non lo è, la schermata è quella della v0.3.1. weather è il blocco del
+// meteo, vuoto se la località non è impostata.
 RefreshOutcome showCycle(const cycle_state::State& st, bool linked,
                          const event_source::EventList& events, int16_t refMin,
-                         const String& nextUpdateLine);
+                         const weather_summary::Lines& weather, const String& nextUpdateLine);
 
 }  // namespace screens

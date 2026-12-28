@@ -153,7 +153,7 @@ void Reader::onHeader() {
     hasLength_ = true;
     // Oltre il massimo non serve leggere: il limite scatterà subito.
     if (!parseNumber(value, 10, &remaining_)) {
-      remaining_ = EVENTS_MAX_BODY_BYTES + 1;
+      remaining_ = maxBody_ + 1;
     }
   }
 }
@@ -178,7 +178,7 @@ void Reader::onHeadersEnd() {
 }
 
 bool Reader::append(const uint8_t* data, size_t len) {
-  if (len > EVENTS_MAX_BODY_BYTES - bodyLen_) {
+  if (len > maxBody_ - bodyTotal_) {
     return false;
   }
   // La memoria cresce solo quanto serve: durante il TLS è scarsa, e una
@@ -188,8 +188,8 @@ bool Reader::append(const uint8_t* data, size_t len) {
     while (cap < bodyLen_ + len + 1) {
       cap *= 2;
     }
-    if (cap > EVENTS_MAX_BODY_BYTES + 1) {
-      cap = EVENTS_MAX_BODY_BYTES + 1;
+    if (cap > maxBody_ + 1) {
+      cap = maxBody_ + 1;
     }
     char* grown = static_cast<char*>(realloc(body_, cap));
     if (grown == nullptr) {
@@ -200,6 +200,7 @@ bool Reader::append(const uint8_t* data, size_t len) {
   }
   memcpy(body_ + bodyLen_, data, len);
   bodyLen_ += len;
+  bodyTotal_ += len;
   body_[bodyLen_] = '\0';
   return true;
 }

@@ -282,6 +282,13 @@ void formatIsoDayDate(char* out, size_t size, const char* iso) {
 // --- Parti della schermata 4 -------------------------------------------------
 
 constexpr int16_t kEventLine = 32;    // interlinea dell'elenco: 8 eventi e due avvisi
+constexpr int16_t kWeatherLine = 30;  // interlinea con il blocco del meteo
+constexpr int16_t kWeatherGap = 10;   // spazio tra il meteo e il resto
+constexpr int16_t kWeatherIndent = 20;  // rientro delle condizioni
+// Con il meteo titolo, ora e data si stringono: altrimenti 7 righe di meteo,
+// 6 eventi e 2 avvisi non starebbero sopra le righe di servizio.
+constexpr int16_t kTightTop = 60;
+constexpr int16_t kTightLine18 = 42;
 constexpr int16_t kFooterLine = 34;   // interlinea delle righe di servizio in basso
 constexpr int16_t kColumnGap = 14;    // spazio tra orario e titolo
 
@@ -327,9 +334,24 @@ String lastAttemptLine(const cycle_state::State& st) {
   return text + ": errore (" + error + ")";
 }
 
-void drawEvents(const event_source::EventList& events, int16_t refMin, int16_t y) {
+// Blocco del meteo (§8.2 della v0.5); restituisce la linea di base della riga
+// successiva. Senza località non disegna nulla.
+int16_t drawWeather(const weather_summary::Lines& weather, int16_t y) {
+  if (weather.count == 0) {
+    return y;
+  }
   display.setFont(&FreeSans12pt7b);
-  const event_view::Visible v = event_view::select(events, refMin);
+  for (uint8_t i = 0; i < weather.count; ++i) {
+    drawFitted(weather.line[i].text, kMarginX + (weather.line[i].indented ? kWeatherIndent : 0), y);
+    y += kWeatherLine;
+  }
+  return y + kWeatherGap;
+}
+
+void drawEvents(const event_source::EventList& events, int16_t refMin, bool withWeather, int16_t y) {
+  const int16_t lineHeight = withWeather ? kWeatherLine : kEventLine;
+  display.setFont(&FreeSans12pt7b);
+  const event_view::Visible v = event_view::select(events, refMin, withWeather ? EVENTS_SHOWN_WITH_WEATHER : EVENTS_SHOWN_MAX);
   char line[48];
 
   // I titoli si allineano dopo l'orario più largo tra quelli mostrati.
@@ -344,19 +366,19 @@ void drawEvents(const event_source::EventList& events, int16_t refMin, int16_t y
     display.setCursor(kMarginX, y);
     display.print(line);
     drawFitted(toDisplayAscii(e.title), kMarginX + whenWidth + kColumnGap, y);
-    y += kEventLine;
+    y += lineHeight;
   }
   if (v.others > 0) {
     snprintf(line, sizeof(line), "... e altri %u", static_cast<unsigned>(v.others));
     display.setCursor(kMarginX, y);
     display.print(line);
-    y += kEventLine;
+    y += lineHeight;
   }
   const char* empty = event_view::emptyText(events, v);
   if (empty != nullptr) {
     display.setCursor(kMarginX, y);
     display.print(empty);
-    y += kEventLine;
+    y += lineHeight;
   }
   if (events.ignored > 0) {
     snprintf(line, sizeof(line), "Attenzione: %u %s", static_cast<unsigned>(events.ignored),
@@ -441,7 +463,8 @@ RefreshOutcome showInstructions(const String& apSsid, const String& apPass) {
 }
 
 RefreshOutcome showResult(const String& wifiSsid, const setup_check::Outcome& check,
-                          const String& timeLine, const String& nextUpdateLine) {
+                          const String& weatherLine, const String& timeLine,
+                          const String& nextUpdateLine) {
   const connectivity_check::Result& result = check.net;
   return refresh("Esito", [&] {
     drawBorder();
@@ -469,6 +492,10 @@ RefreshOutcome showResult(const String& wifiSsid, const setup_check::Outcome& ch
     if (calendar.length() > 0) {
       y += kLine12 + 8;
       drawFitted(calendar, kMarginX, y);
+    }
+    if (weatherLine.length() > 0) {
+      y += kLine12 + 8;
+      drawFitted(toDisplayAscii(weatherLine), kMarginX, y);
     }
     if (timeLine.length() > 0) {
       y += kLine12 + 8;
@@ -500,11 +527,14 @@ RefreshOutcome showNotConfigured() {
 
 RefreshOutcome showCycle(const cycle_state::State& st, bool linked,
                          const event_source::EventList& events, int16_t refMin,
-                         const String& nextUpdateLine) {
+                         const weather_summary::Lines& weather, const String& nextUpdateLine) {
   return refresh("Prova degli eventi", [&] {
     drawBorder();
     display.setTextColor(GxEPD_BLACK);
-    int16_t y = drawTitle("Almanacco v0.4", 90);
+    const bool withWeather = weather.count > 0;
+    const int16_t line18 = withWeather ? kTightLine18 : kLine18;
+    drawTitle("Almanacco v0.5", withWeather ? kTightTop : 90);
+    int16_t y = withWeather ? kTightTop + line18 : 90 + line18;
     const bool lastOk = st.lastOutcome == cycle_state::Outcome::kOk;
     char seconds[16];
     time_sync::formatDecimal(seconds, sizeof(seconds), st.lastRadioMs / 1000.0, 1);
@@ -512,17 +542,20 @@ RefreshOutcome showCycle(const cycle_state::State& st, bool linked,
     display.setFont(&FreeSansBold18pt7b);
     y += 6;
     if (linked && lastOk) {
-      y = drawLastUpdate(st, events.date, y, kLine18);
-      drawEvents(events, refMin, y);
+      y = drawLastUpdate(st, events.date, y, line18);
+      y = drawWeather(weather, y);
+      drawEvents(events, refMin, withWeather, y);
     } else if (linked) {
       // Dopo un errore nessun elenco: quello vecchio potrebbe non valere
       // più, e "Nessun evento oggi" sarebbe falso.
       drawFitted("Eventi non disponibili", kMarginX, y);
       display.setFont(&FreeSans12pt7b);
-      y = drawLastUpdate(st, nullptr, y + kLine18, kLine12);
-      drawWrapped(lastAttemptLine(st), kMarginX, y, kLine12);
+      y = drawLastUpdate(st, nullptr, y + line18, kLine12);
+      y = drawWrapped(lastAttemptLine(st), kMarginX, y, kLine12);
+      drawWeather(weather, y);
     } else {
-      y = drawLastUpdate(st, nullptr, y, kLine18);
+      y = drawLastUpdate(st, nullptr, y, line18);
+      y = drawWeather(weather, y);
       display.setFont(&FreeSans12pt7b);
       display.setCursor(kMarginX, y);
       display.print("Calendario non collegato");

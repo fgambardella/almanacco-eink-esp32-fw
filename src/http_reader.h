@@ -20,7 +20,8 @@ namespace http_reader {
 
 class Reader {
  public:
-  Reader() = default;
+  // maxBody: corpo massimo in byte, contato su tutta la risposta.
+  explicit Reader(size_t maxBody = EVENTS_MAX_BODY_BYTES) : maxBody_(maxBody) {}
   ~Reader();
   Reader(const Reader&) = delete;
   Reader& operator=(const Reader&) = delete;
@@ -42,6 +43,11 @@ class Reader {
   // Corpo, sempre terminato da zero.
   const char* body() const { return body_ != nullptr ? body_ : ""; }
   size_t bodyLength() const { return bodyLen_; }
+  // Byte di corpo ricevuti in tutto, anche quelli già scartati.
+  size_t bodyTotal() const { return bodyTotal_; }
+  // Scarta il corpo letto finora: chi interpreta la risposta mentre arriva
+  // non la tiene mai tutta in memoria. Il limite vale comunque sul totale.
+  void discardBody() { bodyLen_ = 0; }
 
  private:
   // L'ordine conta: da kBody in poi le intestazioni sono complete.
@@ -67,7 +73,9 @@ class Reader {
   bool hasLength_ = false;
   size_t remaining_ = 0;  // byte mancanti del corpo o del blocco
   char* body_ = nullptr;
+  size_t maxBody_;
   size_t bodyLen_ = 0;
+  size_t bodyTotal_ = 0;
   size_t bodyCap_ = 0;
   size_t lineLen_ = 0;
   bool lineTooLong_ = false;

@@ -14,9 +14,10 @@ namespace {
 constexpr const char* kNamespace = "almanacco";
 
 // Versione dello schema delle impostazioni: 1 = v0.2, 2 = v0.4 (aggiunti
-// cal_url e cal_key). I campi della versione 1 non cambiano, quindi rete e
-// password dell'hotspot si conservano senza nessuna migrazione.
-constexpr uint16_t kSchemaVersion = 2;
+// cal_url e cal_key), 3 = v0.5 (aggiunti met_nome, met_lat e met_lon). I
+// campi delle versioni precedenti non cambiano, quindi si conservano senza
+// nessuna migrazione.
+constexpr uint16_t kSchemaVersion = 3;
 
 // Nomi delle chiavi (NVS accetta al massimo 15 caratteri).
 constexpr const char* kKeySchema = "schema";
@@ -25,6 +26,10 @@ constexpr const char* kKeyWifiPass = "wifi_pass";
 constexpr const char* kKeyApPass = "ap_pass";
 constexpr const char* kKeyCalUrl = "cal_url";
 constexpr const char* kKeyCalKey = "cal_key";
+constexpr const char* kKeyPlaceName = "met_nome";
+// In centesimi di grado: la cornice conosce la posizione a circa 1 km.
+constexpr const char* kKeyPlaceLat = "met_lat";
+constexpr const char* kKeyPlaceLon = "met_lon";
 
 // Apre il namespace in scrittura e, se è la prima volta, registra la
 // versione dello schema. Le chiavi già presenti non vengono toccate.
@@ -55,7 +60,20 @@ Settings load() {
   if (prefs.isKey(kKeyApPass)) s.apPass = prefs.getString(kKeyApPass);
   if (prefs.isKey(kKeyCalUrl)) s.calUrl = prefs.getString(kKeyCalUrl);
   if (prefs.isKey(kKeyCalKey)) s.calKey = prefs.getString(kKeyCalKey);
+  const bool hasName = prefs.isKey(kKeyPlaceName);
+  const bool hasLat = prefs.isKey(kKeyPlaceLat);
+  const bool hasLon = prefs.isKey(kKeyPlaceLon);
+  if (hasName) s.placeName = prefs.getString(kKeyPlaceName);
+  if (hasLat) s.place.latCenti = prefs.getInt(kKeyPlaceLat);
+  if (hasLon) s.place.lonCenti = prefs.getInt(kKeyPlaceLon);
   prefs.end();
+
+  if ((hasName || hasLat || hasLon) &&
+      !(s.placeName.length() > 0 && hasLat && hasLon && weather_source::isValidLocation(s.place))) {
+    Serial.println("Impostazioni: localita' del meteo incompleta, considerata assente");
+    s.placeName = "";
+    s.place = {0, 0};
+  }
 
   const bool anyCalendar = s.calUrl.length() > 0 || s.calKey.length() > 0;
   if (anyCalendar && !(calendar_code::isValidUrl(s.calUrl.c_str()) &&
@@ -113,6 +131,36 @@ bool clearCalendar() {
   prefs.remove(kKeyCalUrl);
   prefs.remove(kKeyCalKey);
   const bool ok = !prefs.isKey(kKeyCalUrl) && !prefs.isKey(kKeyCalKey);
+  prefs.end();
+  return ok;
+}
+
+bool savePlace(const String& name, const weather_source::Location& place) {
+  Preferences prefs;
+  if (!openForWrite(prefs)) {
+    return false;
+  }
+  // Come per il calendario: il nome si toglie prima e si riscrive per
+  // ultimo, così un salvataggio interrotto si riconosce e non lascia un nome
+  // con le coordinate di un altro comune.
+  prefs.remove(kKeyPlaceName);
+  const bool ok = prefs.putInt(kKeyPlaceLat, place.latCenti) == sizeof(int32_t) &&
+                  prefs.putInt(kKeyPlaceLon, place.lonCenti) == sizeof(int32_t) &&
+                  prefs.putString(kKeyPlaceName, name) == name.length();
+  prefs.end();
+  return ok;
+}
+
+bool clearPlace() {
+  Preferences prefs;
+  if (!openForWrite(prefs)) {
+    return false;
+  }
+  prefs.remove(kKeyPlaceName);
+  prefs.remove(kKeyPlaceLat);
+  prefs.remove(kKeyPlaceLon);
+  const bool ok =
+      !prefs.isKey(kKeyPlaceName) && !prefs.isKey(kKeyPlaceLat) && !prefs.isKey(kKeyPlaceLon);
   prefs.end();
   return ok;
 }
