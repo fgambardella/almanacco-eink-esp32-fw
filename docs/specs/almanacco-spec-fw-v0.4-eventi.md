@@ -131,7 +131,7 @@ Scritta per chi non ha mai usato Apps Script, senza affidarsi ai colori per indi
 1. creare il progetto, incollare `Codice.gs`, rendere visibile il manifest nelle impostazioni e incollare `appsscript.json`;
 2. pubblicare come app web, eseguita come sé stessi, accesso "Chiunque";
 3. autorizzare. Spiegare l'eventuale avviso di app non verificata: compare perché lo script è personale, e si prosegue solo perché il codice è il proprio;
-4. eseguire `configura` e copiare il codice unico, da trattare **come una password**: chi lo possiede legge gli eventi;
+4. inserire l'URL pubblicato nella proprietà `URL_APP` (al collaudo Google non l'ha fornito dall'editor), eseguire `configura` e copiare il codice unico, da trattare **come una password**: chi lo possiede legge gli eventi;
 5. aggiungere calendari con `CALENDARI`;
 6. aggiornare lo script creando una **nuova versione dello stesso deployment**: un deployment nuovo avrebbe un altro URL;
 7. cambiare la chiave, revocare l'accesso, risolvere i problemi comuni.
@@ -154,7 +154,7 @@ Scritta per chi non ha mai usato Apps Script, senza affidarsi ai colori per indi
 Nuova sezione **"Calendario"**, dopo quella del WiFi:
 - stato: "Calendario collegato" oppure "Calendario non collegato";
 - campo **"Codice di collegamento"**. Se è vuoto, il collegamento salvato resta com'è;
-- se c'è un collegamento salvato, casella "Rimuovi il collegamento al calendario";
+- se c'è un collegamento salvato, casella "Rimuovi il collegamento al calendario". La rimozione ha effetto solo se la prova del WiFi riesce; codice nuovo e casella insieme sono rifiutati con un messaggio;
 - istruzioni brevi: il codice si prepara prima, dal computer; i passaggi in quattro righe; l'indirizzo della guida nel repository GitHub, come testo da ricopiare, perché il telefono collegato all'hotspot può non avere internet.
 
 **Il collegamento è facoltativo, la chiave no**: si può salvare solo il WiFi, ma un URL senza chiave è rifiutato. Si può anche aggiungere o cambiare solo il codice, con la rete già salvata, senza riscrivere la password del WiFi.
@@ -165,7 +165,7 @@ Messaggi per un codice non valido, mostrati prima di provare la rete:
 | --- | --- |
 | Manca `#` o la chiave | "Manca la chiave. Copia tutto il codice stampato da configura." |
 | URL che finisce con `/dev` | "Questo è l'indirizzo di prova. Serve quello che finisce con /exec." |
-| Altro | "Codice non valido. Copialo di nuovo dal registro di Google." |
+| Altro, compresa una chiave di lunghezza sbagliata | "Codice non valido. Copialo di nuovo dal registro di Google." |
 
 La cornice **non invia mai** alla pagina il codice, l'URL o la chiave salvati, nemmeno mascherati.
 
@@ -184,6 +184,12 @@ La cornice **non invia mai** alla pagina il codice, l'URL o la chiave salvati, n
 | Riuscita | Sì | |
 | DNS, connessione, tempo scaduto, HTTP 429 o 5xx, `interno` | Sì, con avviso | Il codice può essere giusto: dipende dalla rete o da Google |
 | `chiave`, accesso negato, HTTP 404, altri errori HTTP, risposta non valida | No | Il codice o la pubblicazione sono sbagliati |
+
+Se la prova del WiFi fallisce, il codice nuovo non è stato provato e non si salva.
+
+**Hotspot dopo un errore degli eventi:**
+- se Google rifiuta il codice, nuovo o già salvato, l'hotspot **resta aperto** per correggerlo, entro i limiti di 5 e 15 minuti;
+- se l'errore è passeggero (seconda riga della tabella), si spegne dopo 10 s come per una configurazione riuscita.
 
 Se il codice nuovo non si salva, resta quello precedente. La stessa prova si fa alla chiusura del portale per inattività o tetto, usando il collegamento salvato. Alla chiusura per configurazione completata si riusa l'esito appena ottenuto, senza una seconda richiesta.
 
@@ -249,7 +255,7 @@ Eventi: OK, 3 su 3, calendari ignorati 0
 
 Orientamento, bordo e soli caratteri ASCII invariati fino alla v0.6. Nei titoli ogni carattere non ASCII diventa **un** `?` (uno per carattere, non per byte).
 
-**Schermata 2, "Esito"**: riga in più, `Calendario: OK, N eventi oggi`, `Calendario: errore (<motivo>)` oppure `Calendario: non collegato`.
+**Schermata 2, "Esito"**: riga in più, `Calendario: OK, N eventi oggi`, `Calendario: errore (<motivo>)` oppure `Calendario: non collegato`. Con il calendario collegato, la riga `Internet` è OK se almeno una connessione sicura a Google è riuscita, anche se poi gli eventi sono falliti.
 
 **Schermata 4, "Prova degli eventi"**, testi indicativi:
 ```
@@ -275,6 +281,8 @@ Prossimo aggiornamento: 09:00
 - Nessun evento nella giornata: `Nessun evento oggi`. Eventi presenti ma tutti conclusi: `Nessun altro evento oggi`.
 - Calendari non letti: `Attenzione: N calendari non letti`.
 - **Dopo un errore**: nessun elenco e mai `Nessun evento oggi`. Compaiono `Eventi non disponibili`, l'ultimo aggiornamento riuscito con la **sua** data e `Ultimo tentativo HH:MM: errore (<motivo>)`.
+- Dopo un errore, se dal RESET non è mai riuscito un aggiornamento: `Mai aggiornato` al posto dell'ultimo aggiornamento.
+- Eventi ricevuti ma ora mai sincronizzata: `Ora non disponibile` al posto di `Aggiornato alle`, seguito dalla data ricevuta e dagli eventi.
 - Senza collegamento: `Calendario non collegato`; il resto come nella v0.3.1.
 
 ## 7. Struttura del codice
@@ -419,3 +427,4 @@ Memoria libera minima: 85-86 KB nel ciclo, 51 KB con l'hotspot acceso. Ritardo s
 | 0.4.0 | 27/12/2026 | Prima stesura |
 | 0.4.0 | 27/12/2026 | Eventi conclusi nascosti sul display, con filtro nel firmware sull'ora piena di riferimento (§3.5, §6, §7, §8.1, §9 caso 7) |
 | 0.4.0 | 27/12/2026 | Decisioni di Flavio durante l'implementazione: hotspot aperto se Google rifiuta il codice, nuovo o già salvato (§5.2); `Ora non disponibile` se gli eventi arrivano ma l'ora non è mai stata sincronizzata (§6). Collaudo al banco (§12) |
+| 0.4.0 | 27/12/2026 | Riportate nel testo le decisioni della riga precedente (§5.2, §6). Confermate da Flavio le scelte dell'implementazione: rimozione del collegamento solo con il WiFi riuscito, codice nuovo non salvato se il WiFi fallisce, `Mai aggiornato`, riga `Internet` della schermata 2, messaggio per la chiave di lunghezza sbagliata (§5.1, §5.2, §6). `URL_APP` come passo normale della guida (§3.6). Nessun cambiamento al firmware |

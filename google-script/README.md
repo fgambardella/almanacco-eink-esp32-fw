@@ -12,7 +12,7 @@ Serve un computer e circa un quarto d'ora. Non occorre saper programmare: si cop
 2. Premi "Nuovo progetto" ("New project"). In alto, al posto di "Progetto senza titolo", scrivi `Almanacco`.
 3. Si apre un file di nome `Codice.gs` (`Code.gs`) con poche righe. Cancella tutto e incolla l'intero contenuto di [Codice.gs](Codice.gs).
 4. Nel menu a sinistra apri "Impostazioni progetto" ("Project Settings"), l'icona a forma di ingranaggio. Metti la spunta a "Mostra il file manifest "appsscript.json" nell'editor" ("Show "appsscript.json" manifest file in editor").
-5. Torna a "Editor", l'icona con i simboli `< >`. Nell'elenco dei file ora c'è `appsscript.json`: aprilo, cancella tutto e incolla l'intero contenuto di [appsscript.json](appsscript.json).
+5. Torna a "Editor", l'icona con i simboli `< >`. Nell'elenco dei file ora c'è `appsscript.json`: aprilo, cancella tutto e incolla l'intero contenuto di [appsscript.json](appsscript.json). Questo file attiva anche il servizio Calendar di Google, che lo script usa per leggere gli eventi.
 6. Salva con l'icona a forma di dischetto, oppure Ctrl+S (Cmd+S sul Mac).
 
 ## 2. Pubblicare come app web
@@ -84,7 +84,7 @@ Vale subito, dal prossimo aggiornamento della cornice: non serve ripubblicare lo
 | Funzione | Che cosa fa |
 | --- | --- |
 | `provaOggi` | Stampa la risposta che la cornice riceverebbe per oggi |
-| `verifica` | Prova le regole con eventi finti; l'ultima riga deve dire `0 ERRORE` |
+| `verifica` | Prova le regole con eventi finti; l'ultima riga deve dire `0 ERRORE`. Una riga "Calendario non letto" con "errore previsto" fa parte della prova |
 
 Aprendo nel browser l'URL che finisce con `/exec`, **senza** `#` e chiave, si deve leggere `{"v":1,"ok":false,"errore":"metodo"}`: vuol dire che l'app è pubblicata.
 
@@ -114,7 +114,8 @@ Salvare non basta: la cornice usa l'ultima versione **pubblicata**. Va creata un
 | Cornice: `errore dello script` o `risposta non valida` | Apri "Esecuzioni" ("Executions") nel menu a sinistra dell'editor e guarda l'errore dell'ultima esecuzione |
 | Cornice: "calendari non letti" | Un identificativo in `CALENDARI` è sbagliato, oppure quel calendario non è più condiviso con te: esegui `configura` |
 | Le modifiche allo script non hanno effetto | Manca la nuova versione dello stesso deployment (passo 7) |
-| Manca un evento | Hai rifiutato l'invito? Il calendario è `[attivo]`? Gli eventi già finiti restano nella risposta, ma la cornice non li mostra |
+| Nel registro: `Calendar is not defined` | Il servizio Calendar non è attivo: incolla di nuovo `appsscript.json` (passo 1), salva e crea una nuova versione (passo 7) |
+| Manca un evento | Hai rifiutato l'invito? (Conta solo la tua risposta, non quella di chi condivide il calendario con te.) Il calendario è `[attivo]`? Gli eventi già finiti restano nella risposta, ma la cornice non li mostra |
 
 ## Licenza
 

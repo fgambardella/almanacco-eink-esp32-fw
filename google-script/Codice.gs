@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Flavio Gambardella
 
-// Almanacco, script Google v0.4.0 "Eventi del giorno".
+// Almanacco, script Google v0.5.0 "Meteo del giorno".
 //
 // Restituisce gli eventi di un giorno, da uno o più calendari, a chi conosce
 // la chiave. Si pubblica come app web nel proprio account Google e la
@@ -88,6 +88,10 @@ function configura() {
     console.log('Chiave generata e salvata.');
   } else {
     console.log('La chiave esiste già e non è stata cambiata.');
+  }
+  if (typeof Calendar === 'undefined') {
+    console.warn('ATTENZIONE: il servizio Calendar avanzato non è attivo e gli eventi non si possono leggere. ' +
+      'Incolla di nuovo appsscript.json, salva ed esegui ancora configura.');
   }
   elencaCalendari_(proprieta.getProperty('CALENDARI'));
   stampaCodice_(proprieta);
@@ -215,24 +219,65 @@ function elencoCalendari_(testo) {
 }
 
 /**
- * Eventi grezzi intorno alla data. Si legge un giorno in più per parte, poi
- * decide componiRisposta_: gli eventi di tutto il giorno di un calendario con
- * un altro fuso hanno confini diversi dai nostri.
+ * Eventi grezzi intorno alla data, dal servizio Calendar avanzato: una sola
+ * chiamata per calendario li restituisce già completi. CalendarApp ne fa molte
+ * di più, e la cornice aspetta con la radio accesa: nella misura del 28/12/2026
+ * impiegava 3,6 s contro 0,7. Il servizio si attiva in appsscript.json.
  */
 function eventiDaCalendari_(data, id) {
-  const da = mezzanotte_(spostaData_(data, -1));
-  const a = mezzanotte_(spostaData_(data, 2));
+  return leggiEventi_(data, id, (idCalendario, opzioni) => Calendar.Events.list(idCalendario, opzioni), indirizzoProprietario_);
+}
+
+/**
+ * Indirizzo di chi esegue lo script: di norma è l'identificativo del suo
+ * calendario principale. Session.getEffectiveUser() vorrebbe un'autorizzazione
+ * in più.
+ */
+function indirizzoProprietario_() {
+  return Calendar.Calendars.get('primary', { fields: 'id' }).id;
+}
+
+/** Le due chiamate a Google arrivano come parametri, così verifica() può usare risposte finte. */
+function leggiEventi_(data, id, elenca, chiediIndirizzo) {
+  const opzioni = {
+    // Si legge un giorno in più per parte, poi decide componiRisposta_: gli
+    // eventi di tutto il giorno di un calendario con un altro fuso hanno
+    // confini diversi dai nostri.
+    timeMin: mezzanotte_(spostaData_(data, -1)).toISOString(),
+    timeMax: mezzanotte_(spostaData_(data, 2)).toISOString(),
+    // Le ricorrenze arrivano già divise in singoli eventi.
+    singleEvents: true,
+    maxResults: 250,
+    // Solo ciò che serve: descrizione e luogo non si chiedono nemmeno. Gli
+    // indirizzi dei partecipanti servono a riconoscere il proprietario e non
+    // escono dallo script.
+    fields: 'nextPageToken,items(id,iCalUID,summary,start(date,dateTime),end(date,dateTime),' +
+      'attendees(email,self,responseStatus))',
+  };
+  // L'indirizzo costa una chiamata in più (circa 0,2 s): si chiede solo quando
+  // serve davvero, e una volta sola.
+  let mio = null;
+  const indirizzo = () => {
+    if (mio === null) {
+      mio = chiediIndirizzo().toLowerCase();
+    }
+    return mio;
+  };
   const eventi = [];
   let letti = 0;
   let ignorati = 0;
   // null = calendario principale.
   (id.length > 0 ? id : [null]).forEach((idCalendario) => {
     try {
-      const calendario = idCalendario === null ? CalendarApp.getDefaultCalendar() : CalendarApp.getCalendarById(idCalendario);
-      if (!calendario) {
-        throw new Error('calendario inesistente o non condiviso');
-      }
-      const suoi = calendario.getEvents(da, a).map(estraiEvento_);
+      const suoi = [];
+      let pagina;
+      // Una pagina può essere corta o vuota anche se ce ne sono altre: fa fede
+      // solo nextPageToken.
+      do {
+        const risposta = elenca(idCalendario || 'primary', pagina ? Object.assign({ pageToken: pagina }, opzioni) : opzioni);
+        suoi.push(...(risposta.items || []).map((ev) => estraiEvento_(ev, idCalendario, indirizzo)));
+        pagina = risposta.nextPageToken;
+      } while (pagina);
       eventi.push(...suoi);
       ++letti;
     } catch (err) {
@@ -246,25 +291,39 @@ function eventiDaCalendari_(data, id) {
   return { eventi: eventi, ignorati: ignorati };
 }
 
-/** Copia dall'evento di Google solo ciò che serve: descrizione, luogo e partecipanti non si leggono nemmeno. */
-function estraiEvento_(evento) {
-  const tuttoIlGiorno = evento.isAllDayEvent();
+/** Dall'evento di Google al formato usato dalle regole. */
+function estraiEvento_(ev, idCalendario, indirizzo) {
   const estratto = {
-    id: evento.getId(),
-    titolo: evento.getTitle(),
-    tuttoIlGiorno: tuttoIlGiorno,
-    inizio: evento.getStartTime(),
-    fine: evento.getEndTime(),
-    rifiutato: evento.getMyStatus() === CalendarApp.GuestStatus.NO,
+    // iCalUID è uguale per tutte le ripetizioni e per le copie dell'evento in
+    // calendari diversi; "id" invece cambia a ogni ripetizione.
+    id: ev.iCalUID || ev.id,
+    titolo: ev.summary,
+    tuttoIlGiorno: Boolean(ev.start.date),
+    rifiutato: rifiutatoDalProprietario_(ev.attendees || [], idCalendario, indirizzo),
   };
-  if (tuttoIlGiorno) {
-    // Google restituisce la mezzanotte delle date NEL FUSO DELLO SCRIPT,
-    // qualunque sia quello del calendario: si riscrivono con lo stesso fuso.
-    const fusoScript = Session.getScriptTimeZone();
-    estratto.dal = Utilities.formatDate(evento.getAllDayStartDate(), fusoScript, 'yyyy-MM-dd');
-    estratto.al = Utilities.formatDate(evento.getAllDayEndDate(), fusoScript, 'yyyy-MM-dd');  // esclusa
+  if (estratto.tuttoIlGiorno) {
+    // Sono già date AAAA-MM-GG, senza fuso.
+    estratto.dal = ev.start.date;
+    estratto.al = ev.end.date;  // esclusa
+  } else {
+    // L'orario comprende la differenza da UTC: l'istante è esatto anche se il
+    // calendario ha un altro fuso.
+    estratto.inizio = new Date(ev.start.dateTime);
+    estratto.fine = new Date(ev.end.dateTime);
   }
   return estratto;
+}
+
+/**
+ * true se ha rifiutato chi esegue lo script. "self" da solo non basta: indica il
+ * titolare del calendario, che in un calendario condiviso è un'altra persona.
+ */
+function rifiutatoDalProprietario_(partecipanti, idCalendario, indirizzo) {
+  return partecipanti.filter((p) => p.responseStatus === 'declined').some((p) =>
+    (p.email || '').toLowerCase() === indirizzo() ||
+    // Nel calendario principale "self" è il proprietario anche quando l'invito è
+    // arrivato a un altro suo indirizzo.
+    (p.self === true && (idCalendario === null || idCalendario.toLowerCase() === indirizzo())));
 }
 
 // --- Regole sugli eventi --------------------------------------------------------------
@@ -445,6 +504,48 @@ function verifica() {
   const tagliata = giorno('2026-12-28', molti);
   controlla('Taglio dopo l\'ordinamento', [tagliata.totale, tagliata.eventi.length, tagliata.eventi[0].i, tagliata.eventi[19].i],
     [23, 20, '09:37', '09:56']);
+
+  // Lettura, con risposte finte nel formato di Google. Ogni calendario è un
+  // elenco di pagine; un calendario assente dà errore, come quello vero.
+  const evento = (uid, inizio, fine, partecipanti) => ({
+    id: uid + '_' + inizio, iCalUID: uid, summary: uid,
+    start: { dateTime: inizio }, end: { dateTime: fine }, attendees: partecipanti,
+  });
+  const alle = (uid, ora, partecipanti) => evento(uid, '2026-12-28T' + ora + ':00+01:00', '2026-12-28T' + ora + ':30+01:00', partecipanti);
+  const invitato = (email, risposta, self) => Object.assign({ email: email, responseStatus: risposta }, self ? { self: true } : {});
+  let indirizziChiesti = 0;
+  const leggi = (calendari, id) => componiRisposta_('2026-12-28', leggiEventi_('2026-12-28', id || Object.keys(calendari),
+    (idCalendario, opzioni) => {
+      if (!calendari[idCalendario]) {
+        throw new Error('calendario finto assente, errore previsto');
+      }
+      const n = Number(opzioni.pageToken || 0);
+      const pagina = { items: calendari[idCalendario][n] };
+      return n + 1 < calendari[idCalendario].length ? Object.assign(pagina, { nextPageToken: String(n + 1) }) : pagina;
+    },
+    () => { ++indirizziChiesti; return 'Io@x.it'; }));
+  controlla('Lettura: duplicato tra due calendari', titoli(leggi({ a: [[alle('cena', '20')]], b: [[alle('cena', '20')]] })), ['cena']);
+  controlla('Lettura: due ripetizioni nel giorno', leggi({ a: [[alle('medicina', '09'), alle('medicina', '21')]] }).totale, 2);
+  controlla('Lettura: pagine successive, la prima vuota', titoli(leggi({ a: [undefined, [alle('uno', '09')], [alle('due', '10')]] })),
+    ['uno', 'due']);
+  controlla('Lettura: tutto il giorno e altro fuso', leggi({ a: [[
+    { iCalUID: 'festa', summary: 'festa', start: { date: '2026-12-28' }, end: { date: '2026-12-29' } },
+    evento('volo', '2026-12-28T08:00:00-05:00', '2026-12-28T10:00:00-05:00')]] }).eventi,
+  [{ t: 'festa', g: true, i: null, f: null }, { t: 'volo', g: false, i: '14:00', f: '16:00' }]);
+  controlla('Lettura: un calendario illeggibile', leggi({ a: [[alle('uno', '09')]] }, ['a', 'manca']).ignorati, 1);
+  controlla('Lettura: invito accettato, forse, senza risposta', leggi({ 'io@x.it': [[
+    alle('uno', '09', [invitato('io@x.it', 'accepted', true)]), alle('due', '10', [invitato('io@x.it', 'tentative', true)]),
+    alle('tre', '11', [invitato('io@x.it', 'needsAction', true)])]] }).totale, 3);
+  controlla('Lettura: indirizzo mai chiesto senza rifiuti', indirizziChiesti, 0);
+  controlla('Lettura: rifiutato da me', [
+    leggi({ 'io@x.it': [[alle('uno', '09', [invitato('io@x.it', 'declined', true)])]] }).totale,
+    leggi({ primary: [[alle('uno', '09', [invitato('alias@x.it', 'declined', true)])]] }, []).totale,
+    leggi({ 'anna@x.it': [[alle('uno', '09', [invitato('anna@x.it', 'accepted', true), invitato('IO@x.it', 'declined')])]] }).totale,
+  ], [0, 0, 0]);
+  controlla('Lettura: rifiutato da altri', [
+    leggi({ 'anna@x.it': [[alle('uno', '09', [invitato('anna@x.it', 'declined', true)])]] }).totale,
+    leggi({ 'io@x.it': [[alle('uno', '09', [invitato('io@x.it', 'accepted', true), invitato('leo@x.it', 'declined')])]] }).totale,
+  ], [1, 1]);
 
   // Titoli.
   controlla('Accento scomposto', titolo_('Niccolo\u0300'), 'Niccol\u00f2');
