@@ -20,13 +20,27 @@
 // "modalità pulizia schermo": riporta il display tutto a bianco, senza
 // accendere il WiFi, da fare prima di lasciare il pannello inutilizzato a
 // lungo.
+//
+// Compilato con ALMANACCO_CENTER_SCREEN (ambiente lolin_d32_center) diventa la
+// "modalità centramento": disegna cinque cornici di prova per centrare il
+// display dietro il passe-partout, sempre senza WiFi e senza toccare le
+// impostazioni salvate.
 
 #include <Arduino.h>
 #include <esp_mac.h>
 #include <esp_sleep.h>
 #include <esp_system.h>
 
-#ifndef ALMANACCO_CLEAR_SCREEN
+// Le modalità di servizio fanno un solo refresh e dormono: niente radio,
+// portale, impostazioni o ciclo.
+#if defined(ALMANACCO_CLEAR_SCREEN) && defined(ALMANACCO_CENTER_SCREEN)
+#error "ALMANACCO_CLEAR_SCREEN e ALMANACCO_CENTER_SCREEN non si usano insieme"
+#endif
+#if defined(ALMANACCO_CLEAR_SCREEN) || defined(ALMANACCO_CENTER_SCREEN)
+#define ALMANACCO_SERVICE_MODE
+#endif
+
+#ifndef ALMANACCO_SERVICE_MODE
 #include <WiFi.h>
 #include <esp_timer.h>
 
@@ -48,7 +62,7 @@
 #include "scheduler.h"
 #include "screens.h"
 
-#ifndef ALMANACCO_CLEAR_SCREEN
+#ifndef ALMANACCO_SERVICE_MODE
 // Stack del task che esegue setup(): gli 8 KB predefiniti del core sono
 // pochi con due connessioni TLS e la lettura del JSON nella stessa veglia.
 // 12 KB come il task della prova nel portale.
@@ -116,7 +130,7 @@ void printBootInfo(esp_sleep_wakeup_cause_t wakeCause) {
                 static_cast<int>(wakeCause));
 }
 
-#ifndef ALMANACCO_CLEAR_SCREEN
+#ifndef ALMANACCO_SERVICE_MODE
 
 constexpr int64_t kUs = 1000000LL;
 
@@ -828,7 +842,7 @@ bool correctIfEarly(cycle_state::State& st, int64_t nowUs, int64_t* wakeAtUs) {
   scheduler::sleepUntil(wakeAtUs);
 }
 
-#endif  // ALMANACCO_CLEAR_SCREEN
+#endif  // ALMANACCO_SERVICE_MODE
 
 }  // namespace
 
@@ -845,9 +859,13 @@ void setup() {
   const esp_sleep_wakeup_cause_t wakeCause = esp_sleep_get_wakeup_cause();
   printBootInfo(wakeCause);
 
-#ifdef ALMANACCO_CLEAR_SCREEN
+#if defined(ALMANACCO_CLEAR_SCREEN)
   Serial.println("Modalita' pulizia schermo: il display verra' riportato a bianco");
   screens::showBlank();
+  scheduler::sleepForever();
+#elif defined(ALMANACCO_CENTER_SCREEN)
+  Serial.println("Modalita' centramento: cinque cornici di prova");
+  screens::showCenterTarget();
   scheduler::sleepForever();
 #else
   // Il fuso serve a ogni conversione in ora locale, anche senza rete.

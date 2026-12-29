@@ -30,6 +30,9 @@ enum class RefreshOutcome {
 // Modalità pulizia schermo: tutto il pannello bianco.
 RefreshOutcome showBlank();
 
+// Modalità centramento: cinque cornici di prova, croce e legenda.
+RefreshOutcome showCenterTarget();
+
 // Schermata 1 "Istruzioni": nome e password dell'hotspot, indirizzo della pagina.
 RefreshOutcome showInstructions(const String& apSsid, const String& apPass);
 

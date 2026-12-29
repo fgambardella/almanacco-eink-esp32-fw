@@ -75,6 +75,17 @@ constexpr uint32_t EPD_FULL_REFRESH_MIN_MS = 1000;
 // Al banco: se il testo appare capovolto, cambia 1 in 3 (o viceversa).
 constexpr uint8_t EPD_ROTATION = 1;
 
+// --- Posizione dell'apertura del passe-partout -----------------------------
+
+// Spostamento in pixel del centro dell'apertura rispetto al centro dell'area
+// attiva, guardando il display in verticale: positivo = verso destra e verso
+// il basso (4,902 px/mm). Misurato al banco il 29/12/2026: il cavetto obbliga
+// a montare il display circa 3 mm fuori centro in orizzontale, e Flavio ha
+// scelto di spostare il disegno invece del cartoncino. Oggi lo usa solo la
+// modalità centramento.
+constexpr int16_t MAT_OFFSET_X_PX = 15;
+constexpr int16_t MAT_OFFSET_Y_PX = 0;
+
 // --- Seriale ---------------------------------------------------------------
 
 constexpr uint32_t SERIAL_BAUD = 115200;

@@ -13,6 +13,7 @@
 #include <Fonts/FreeSansBold18pt7b.h>
 
 #include "board_pins.h"
+#include "center_target.h"
 #include "display_power.h"
 #include "event_view.h"
 #include "time_sync.h"
@@ -412,6 +413,10 @@ RefreshOutcome showBlank() {
   // ogni pixel, quindi cancella anche eventuali tracce delle immagini
   // precedenti.
   return refresh("Pulizia", [] {});
+}
+
+RefreshOutcome showCenterTarget() {
+  return refresh("Centramento", [] { center_target::draw(display, GxEPD_BLACK); });
 }
 
 RefreshOutcome showInstructions(const String& apSsid, const String& apPass) {

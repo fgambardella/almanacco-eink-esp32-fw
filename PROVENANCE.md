@@ -4,6 +4,10 @@ Il firmware di Almanacco è scritto **senza consultare il codice di altri proget
 
 Questo file si aggiorna a ogni versione.
 
+## Centramento del display, primo passo della v0.6 (29 dicembre 2026)
+
+Modalità centramento (ambiente PlatformIO `lolin_d32_center`, flag `ALMANACCO_CENTER_SCREEN`), a partire dalla specifica [docs/specs/almanacco-spec-fw-v0.6-centramento.md](docs/specs/almanacco-spec-fw-v0.6-centramento.md) e da un'immagine di esempio di Flavio Gambardella. **Implementazione**: Claude Code (modello Claude Opus 5.6, Anthropic), sotto la supervisione di Flavio Gambardella. **Nessuna nuova fonte e nessuna libreria nuova.** Sono state usate solo API già elencate per la v0.1 (`fillRect()`, `getTextBounds()` e testo di Adafruit GFX 1.13.0) e un altro font della stessa libreria, `FreeSans9pt7b` (GNU FreeFont, GPL-3.0 con eccezione per i font). Nessun progetto di calendario e-ink è stato cercato, aperto o consultato.
+
 ## v0.5.0 "Meteo del giorno" (28 dicembre 2026)
 
 **Implementazione**: Claude Code (modello Claude Opus 5.6, Anthropic), in una sessione nuova, sotto la supervisione di Flavio Gambardella, a partire dalla specifica [docs/specs/almanacco-spec-fw-v0.5-meteo.md](docs/specs/almanacco-spec-fw-v0.5-meteo.md). Nessun progetto di calendario e-ink (in particolare `kristiantm/eink-family-calendar-esp32`, il suo Google Script e il suo tutorial) è stato cercato, aperto o consultato. Vale per il firmware e per lo script Google. Nessuna libreria nuova. Parte delle pagine web è stata letta da un agente ausiliario con l'elenco degli indirizzi da aprire.

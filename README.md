@@ -86,17 +86,18 @@ La tabella predefinita della LOLIN D32 aveva zone firmware da 1,25 MB, che il fi
 
 ## Compilare, caricare, monitor seriale
 
-Tre ambienti PlatformIO, stesso codice:
+Quattro ambienti PlatformIO, stesso codice:
 
 | Ambiente | Uso |
 | --- | --- |
 | `lolin_d32` (predefinito) | Firmware normale, ciclo di 60 minuti |
 | `lolin_d32_fast` | Prova rapida al banco: ciclo di 2 minuti, risveglio 2 s dopo i minuti pari, verifiche automatiche all'avvio dal portale |
 | `lolin_d32_clear` | Modalità pulizia schermo |
+| `lolin_d32_center` | Modalità centramento del display |
 
 ```bash
 pio run                                              # compila solo lolin_d32
-pio run -e lolin_d32 -e lolin_d32_fast -e lolin_d32_clear   # compila tutti e tre
+pio run -e lolin_d32 -e lolin_d32_fast -e lolin_d32_clear -e lolin_d32_center   # compila tutti e quattro
 pio run -e lolin_d32_fast -t upload                  # carica la prova rapida
 pio device monitor --filter time --filter log2file   # monitor con orario e registro su file (Ctrl+C per uscire)
 pio run -e lolin_d32_fast -t erase                   # cancella TUTTA la flash, impostazioni comprese
@@ -394,6 +395,51 @@ Quando il display è bianco, **stacca l'USB e riponi il pannello**.
 > **Attenzione: non ricaricare subito il firmware normale.** Dopo il caricamento la scheda si riavvia da sola e il firmware normale ridisegnerebbe le istruzioni del portale, annullando la pulizia. Ricarica `pio run -t upload` (ambiente `lolin_d32`, il predefinito) solo quando riprendi a usare il display. Le impostazioni salvate (rete e password dell'hotspot) restano: la modalità pulizia non le tocca.
 
 `pio run` senza `-e` compila solo l'ambiente predefinito `lolin_d32`. Per compilarli entrambi: `pio run -e lolin_d32 -e lolin_d32_clear`.
+
+## Modalità centramento del display
+
+Serve una volta sola, durante il montaggio: disegna cinque cornici concentriche, a circa 1 mm l'una dall'altra e con tratti diversi, per **centrare il display dietro il passe-partout** prima di fissarlo. Specifica e procedura di montaggio completa: [Centramento del display](docs/specs/almanacco-spec-fw-v0.6-centramento.md) (§6).
+
+È un ambiente PlatformIO a parte, `lolin_d32_center`, e funziona come la modalità pulizia: un solo refresh completo a ogni accensione o RESET, poi driver board spenta e deep sleep. **Non accende il WiFi, non apre il portale e non tocca le impostazioni salvate.**
+
+```bash
+pio run -e lolin_d32_center -t upload   # compila e carica la modalità centramento
+pio device monitor                      # facoltativo: per leggere la seriale
+```
+
+| N. | Posizione rispetto all'apertura di 90×140 mm | Tratto |
+| --- | --- | --- |
+| 1 | 1 mm fuori | Linea continua |
+| 2 | Sul bordo | Solo punti |
+| 3 | 1 mm dentro | Solo trattini lunghi |
+| 4 | 2 mm dentro | Punto, trattino |
+| 5 | 3 mm dentro | Punto, punto, trattino |
+
+Al centro ci sono una croce, la scritta `ALTO` e la legenda dei tratti. La seriale mostra, dopo le righe sulla scheda:
+
+```
+Modalita' centramento: cinque cornici di prova
+Display: schermata "Centramento"
+PWR: driver board accesa
+...
+Refresh completo: ~3300 ms
+PWR: driver board spenta
+Deep sleep senza risveglio: premi RESET per ripartire
+```
+
+Gli errori del display sono gli stessi della modalità pulizia.
+
+L'immagine resta visibile senza alimentazione: **stacca l'USB prima di centrare**. Appoggia il passe-partout e guarda dall'alto, lato per lato, qual è la cornice più esterna visibile:
+
+- a sinistra e a destra deve essere la stessa, e così sopra e sotto; se l'apertura è esattamente 90×140 mm, si vedono quattro linee per lato;
+- lungo un lato deve restare la stessa da un'estremità all'altra, altrimenti il display è ruotato;
+- per correggere, muovi il cartoncino **verso il lato dove si vedono meno linee**, senza premere sul vetro.
+
+Se il cartoncino non si può spostare (per esempio per il cavetto), si sposta il disegno: `MAT_OFFSET_X_PX` e `MAT_OFFSET_Y_PX` in [include/board_pins.h](include/board_pins.h), circa 5 px per millimetro, positivi verso destra e verso il basso. Sulla cornice di prova l'apertura è circa 3 mm a destra del centro, quindi il valore orizzontale è 15. Oggi lo spostamento vale solo per la modalità centramento.
+
+Alla fine ricarica il firmware normale con `pio run -t upload`, **senza** `erase`: rete, calendario e località sono ancora salvati. Se invece il display resterà inutilizzato a lungo, usa la modalità pulizia.
+
+Margini e misure dei tratti sono costanti all'inizio di [src/center_target.cpp](src/center_target.cpp).
 
 ## Limiti noti
 
