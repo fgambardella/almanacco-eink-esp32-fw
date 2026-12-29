@@ -14,3 +14,8 @@
 # Registri del monitor seriale (pio device monitor --filter log2file):
 # contengono il nome della rete di casa
 logs/
+
+# Strumenti per generare i font (tools/README.md): ambiente Python e font
+# originali, che si riscaricano. Nel repository vanno solo i file generati.
+tools/.venv/
+tools/font-originali/

@@ -1,6 +1,6 @@
 # Almanacco firmware v0.2.0: resoconto dell'implementazione
 
-*21 novembre 2026 · Implementazione: Claude Code (Claude Opus 5.5) con Flavio Gambardella · Specifica: [docs/specs/almanacco-spec-fw-v0.2-wifi.md](specs/almanacco-spec-fw-v0.2-wifi.md)*
+*21 novembre 2026 · Implementazione: Claude Code (Claude Opus 5.5) con Flavio Gambardella · Specifica: [docs/specs/almanacco-spec-fw-v0.2-wifi.md](../specs/almanacco-spec-fw-v0.2-wifi.md)*
 
 Commit di riferimento su `main`:
 
@@ -16,7 +16,7 @@ Commit di riferimento su `main`:
 La v0.2.0 parte dalla v0.1.3 e aggiunge: un hotspot WPA2 `Almanacco-XXXX` con captive portal; una pagina di configurazione in italiano; la prova delle credenziali della rete di casa con salvataggio solo se nome e password sono giusti; una prova di connettività in quattro passi misurati; lo spegnimento dell'hotspot per inattività o al tetto massimo; tre schermate sul display; il deep sleep finale.
 
 - Solo librerie incluse nel core Arduino-ESP32 3.3.12 (ESP-IDF 5.5.5); nessuna libreria esterna per WiFi o portale; nessun `setInsecure`.
-- Regole clean room rispettate: nessun progetto di calendario e-ink cercato o consultato; fonti annotate in [PROVENANCE.md](../PROVENANCE.md).
+- Regole clean room rispettate: nessun progetto di calendario e-ink cercato o consultato; fonti annotate in [PROVENANCE.md](../../PROVENANCE.md).
 - Compilazione senza errori e senza warning (`-Wall -Wextra`) in entrambi gli ambienti.
 - Collaudo al banco: **11 casi su 11 del §8 riusciti**.
 - Occupazione: firmware 1 309 396 byte su 1 966 080 (66,6%) con la tabella `min_spiffs.csv`; RAM statica 96 632 byte (29,5%).

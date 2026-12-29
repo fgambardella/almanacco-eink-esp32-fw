@@ -14,6 +14,7 @@
 #include <stdint.h>
 
 #include "board_pins.h"
+#include "fonts/fonts.h"
 #include "weather_source.h"
 
 namespace weather_summary {
@@ -81,7 +82,7 @@ int64_t nextDownloadS(int64_t referenceS, uint32_t intervalS);
 // riuscito: la schermata dice di che ora sono.
 bool isStale(const weather_source::Forecast& forecast, int64_t referenceS, uint32_t intervalS);
 
-// --- Testi, solo ASCII -----------------------------------------------------------
+// --- Testi -----------------------------------------------------------
 
 constexpr size_t kLineSize = 48;
 constexpr size_t kMaxLines = 7;
@@ -99,6 +100,20 @@ struct Lines {
 // Blocco del meteo della schermata 4 (§8.2). staleTime è l'ora dei dati
 // ("HH:MM") se sono vecchi, altrimenti nullptr.
 Lines buildLines(const Summary& summary, const char* staleTime);
+
+// Testi del meteo per la schermata della giornata (§6.2 della v0.6), in
+// UTF-8. Una stringa vuota è una parte da omettere.
+struct DayTexts {
+  bool available;            // false: solo "Meteo non disponibile"
+  uint8_t count;             // condizioni, al massimo tre
+  char condition[3][40];     // "pioggia alle 17", iniziale minuscola
+  fonts::Icon icon;          // valida se count > 0
+  char temps[24];            // "Min 3°, max 11°"
+  char rain[32];             // "Pioggia fino al 70%"
+  char source[40];           // "da Open-Meteo, dati delle 06:00"
+};
+// staleTime come in buildLines().
+DayTexts buildDayTexts(const Summary& summary, const char* staleTime);
 
 // "ore rimanenti 14-24: temporale ore 17, pioggia 70%", per la seriale (§8.3).
 void formatSerial(char* out, size_t size, const Summary& summary);

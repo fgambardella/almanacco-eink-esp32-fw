@@ -14,6 +14,7 @@ namespace event_view {
 // true se l'evento è finito all'ora piena di riferimento (refMin, minuti
 // dalla mezzanotte; -1 = riferimento mancante, nulla è concluso).
 bool isConcluded(const event_source::Event& e, int16_t refMin);
+bool isConcluded(bool allDay, int16_t startMin, int16_t endMin, int16_t refMin);
 
 // Eventi da mostrare sul display.
 struct Visible {

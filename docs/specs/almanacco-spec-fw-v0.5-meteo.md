@@ -401,7 +401,7 @@ Radio accesa: solo risvegli riusciti e con il calendario collegato. Senza calend
 
 **Osservazioni**
 
-- **Rete di casa instabile** durante la prova, con due errori veri di collegamento e tempi più lunghi: le medie qui sopra sono probabilmente pessimistiche. Analisi nel [resoconto](../almanacco-fw-v0.5-resoconto.md).
+- **Rete di casa instabile** durante la prova, con due errori veri di collegamento e tempi più lunghi: le medie qui sopra sono probabilmente pessimistiche. Analisi nel [resoconto](../reports/almanacco-fw-v0.5-resoconto.md).
 - **Display**: il 28/12, prima di questa prova, `Busy Timeout!` in tutte le fasi del refresh. Risolto ricontrollando cavi e USB: probabile contatto incerto, non individuato.
 - **Non provati**: ciclo reale a 60 minuti, giornata con più di 6 eventi insieme al meteo, risposta di Open-Meteo assente con eventi riusciti.
 
@@ -415,7 +415,7 @@ Radio accesa: solo risvegli riusciti e con il calendario collegato. Senza calend
 | 0.5.0 | 28/12/2026 | Script Google: confronto automatico di tre versioni della lettura, compreso il servizio Calendar avanzato, con eventi di prova su date fisse (§3, §10, §11) |
 | 0.5.0 | 28/12/2026 | Script Google: esito delle misure e scelta della versione D, servizio Calendar avanzato con la risposta all'invito di chi esegue lo script (§3) |
 | 0.5.0 | 28/12/2026 | Decisione di Flavio: CAP tolto da etichette e messaggi, perché Open-Meteo ne riconosce pochi (§1, §5.1, §5.3, §10, §11, §12) |
-| 0.5.0 | 29/12/2026 | Collaudo al banco (§13). Confermate da Flavio le scelte dell'implementazione, elencate nel [resoconto](../almanacco-fw-v0.5-resoconto.md). Nessun cambiamento al firmware |
+| 0.5.0 | 29/12/2026 | Collaudo al banco (§13). Confermate da Flavio le scelte dell'implementazione, elencate nel [resoconto](../reports/almanacco-fw-v0.5-resoconto.md). Nessun cambiamento al firmware |
 
 ## Appendice A. Dati reali per le verifiche
 

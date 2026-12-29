@@ -14,6 +14,7 @@
 
 #include "board_pins.h"
 #include "center_target.h"
+#include "day_screen.h"
 #include "display_power.h"
 #include "event_view.h"
 #include "time_sync.h"
@@ -417,6 +418,27 @@ RefreshOutcome showBlank() {
 
 RefreshOutcome showCenterTarget() {
   return refresh("Centramento", [] { center_target::draw(display, GxEPD_BLACK); });
+}
+
+RefreshOutcome showDay(const day_layout::Input& input) {
+  // Statica: sullo stack del task principale peserebbe troppo.
+  static day_layout::Layout layout;
+  day_layout::compute(layout, input);
+  const RefreshOutcome outcome = refresh("Giornata", [] {
+    day_screen::draw(display, layout, GxEPD_BLACK, GxEPD_WHITE);
+  });
+  char highlighted[24] = "nessun evidenziato";
+  if (layout.highlighted > 0) {
+    snprintf(highlighted, sizeof(highlighted), "evidenziato %u",
+             static_cast<unsigned>(layout.highlighted));
+  }
+  const unsigned weatherLines = static_cast<unsigned>(layout.conditionCount + layout.detailCount);
+  Serial.printf("Schermata: giornata, eventi mostrati %u su %u, %s, meteo %u %s, "
+                "fine lista a %d su %d px\n",
+                static_cast<unsigned>(layout.rowCount), static_cast<unsigned>(layout.remaining),
+                highlighted, weatherLines, weatherLines == 1 ? "riga" : "righe",
+                layout.listBottom, layout.listLimit);
+  return outcome;
 }
 
 RefreshOutcome showInstructions(const String& apSsid, const String& apPass) {

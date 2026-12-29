@@ -2,7 +2,7 @@
 
 *20 dicembre 2026 · Claude Code (Claude Opus 5.5) con Flavio Gambardella*
 
-Comportamento, costanti, collaudo e decisioni aperte sono nella specifica: [docs/specs/almanacco-spec-fw-v0.3.1-ntp-puntualita.md](specs/almanacco-spec-fw-v0.3.1-ntp-puntualita.md). Qui solo ciò che lì non c'è.
+Comportamento, costanti, collaudo e decisioni aperte sono nella specifica: [docs/specs/almanacco-spec-fw-v0.3.1-ntp-puntualita.md](../specs/almanacco-spec-fw-v0.3.1-ntp-puntualita.md). Qui solo ciò che lì non c'è.
 
 ## Scelte tecniche
 

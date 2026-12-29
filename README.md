@@ -86,7 +86,7 @@ La tabella predefinita della LOLIN D32 aveva zone firmware da 1,25 MB, che il fi
 
 ## Compilare, caricare, monitor seriale
 
-Quattro ambienti PlatformIO, stesso codice:
+Cinque ambienti PlatformIO, stesso codice:
 
 | Ambiente | Uso |
 | --- | --- |
@@ -94,10 +94,11 @@ Quattro ambienti PlatformIO, stesso codice:
 | `lolin_d32_fast` | Prova rapida al banco: ciclo di 2 minuti, risveglio 2 s dopo i minuti pari, verifiche automatiche all'avvio dal portale |
 | `lolin_d32_clear` | Modalità pulizia schermo |
 | `lolin_d32_center` | Modalità centramento del display |
+| `lolin_d32_demo` | Dimostrazione: otto scene della giornata con dati finti |
 
 ```bash
 pio run                                              # compila solo lolin_d32
-pio run -e lolin_d32 -e lolin_d32_fast -e lolin_d32_clear -e lolin_d32_center   # compila tutti e quattro
+pio run -e lolin_d32 -e lolin_d32_fast -e lolin_d32_clear -e lolin_d32_center -e lolin_d32_demo   # compila tutti
 pio run -e lolin_d32_fast -t upload                  # carica la prova rapida
 pio device monitor --filter time --filter log2file   # monitor con orario e registro su file (Ctrl+C per uscire)
 pio run -e lolin_d32_fast -t erase                   # cancella TUTTA la flash, impostazioni comprese
@@ -441,6 +442,16 @@ Alla fine ricarica il firmware normale con `pio run -t upload`, **senza** `erase
 
 Margini e misure dei tratti sono costanti all'inizio di [src/center_target.cpp](src/center_target.cpp).
 
+## Ambiente dimostrativo
+
+`lolin_d32_demo` mostra a rotazione le **otto scene** del §9.1 della [specifica v0.6](docs/specs/almanacco-spec-fw-v0.6-giornata.md), una ogni 3 minuti, con dati finti e la vera impaginazione della giornata. Serve a controllare la grafica e i casi rari. **Non accende il WiFi e non tocca le impostazioni salvate.** RESET riparte dalla prima scena.
+
+```bash
+pio run -e lolin_d32_demo -t upload
+```
+
+Le prime sette si confrontano con le immagini in [docs/specs/almanacco-v0.6-scene](docs/specs/almanacco-v0.6-scene); nella 5 il messaggio è ora su una riga sola, per una correzione successiva della specifica. La scena 8 serve a controllare l'icona "poco nuvoloso".
+
 ## Limiti noti
 
 - **v0.5 collaudata al banco il 29/12/2026** con il ciclo di 2 minuti: esiti e misure nel §13 della specifica. Non provati una giornata con più di 6 eventi insieme al meteo e Open-Meteo irraggiungibile con gli eventi riusciti.
@@ -466,6 +477,16 @@ Copyright (C) 2026 Flavio Gambardella.
 Questo firmware è software libero, distribuito sotto la **GNU General Public License, versione 3 o (a tua scelta) qualsiasi versione successiva** (GPL-3.0-or-later). Il testo integrale della GPL v3 è nel file [LICENSE](LICENSE).
 
 Il motivo è che il firmware usa GxEPD2, distribuita sotto GPL-3.0. Adafruit GFX (BSD), ArduinoJson (MIT) e il core Arduino-ESP32 (LGPL-2.1 e Apache-2.0) sono compatibili.
+
+### Font e icone
+
+I font e le icone in `src/fonts/` sono generati con [tools/genera_font.py](tools/README.md) e distribuiti sotto **SIL Open Font License 1.1**, non sotto la GPL:
+
+| Origine | Autori | Licenza |
+| --- | --- | --- |
+| [Archivo](https://github.com/Omnibus-Type/Archivo) | The Archivo Project Authors | [OFL-Archivo.txt](licenses/OFL-Archivo.txt) |
+| [Source Sans 3](https://github.com/adobe-fonts/source-sans) | Adobe | [OFL-SourceSans3.txt](licenses/OFL-SourceSans3.txt) |
+| [Weather Icons](https://github.com/erikflowers/weather-icons) | Erik Flowers, Lukas Bischoff | [OFL-WeatherIcons.txt](licenses/OFL-WeatherIcons.txt) |
 
 La licenza copre il codice, **non** i nomi "Almanacco" e "La Bottega Gambardella" né il logo.
 

@@ -25,6 +25,11 @@
 // "modalità centramento": disegna cinque cornici di prova per centrare il
 // display dietro il passe-partout, sempre senza WiFi e senza toccare le
 // impostazioni salvate.
+//
+// Compilato con ALMANACCO_DEMO_SCREEN (ambiente lolin_d32_demo) diventa
+// l'"ambiente dimostrativo": mostra a rotazione otto scene con dati finti,
+// una ogni 3 minuti, con la vera impaginazione della giornata, sempre senza
+// WiFi e senza toccare le impostazioni salvate.
 
 #include <Arduino.h>
 #include <esp_mac.h>
@@ -33,10 +38,12 @@
 
 // Le modalità di servizio fanno un solo refresh e dormono: niente radio,
 // portale, impostazioni o ciclo.
-#if defined(ALMANACCO_CLEAR_SCREEN) && defined(ALMANACCO_CENTER_SCREEN)
-#error "ALMANACCO_CLEAR_SCREEN e ALMANACCO_CENTER_SCREEN non si usano insieme"
+#if defined(ALMANACCO_CLEAR_SCREEN) + defined(ALMANACCO_CENTER_SCREEN) + \
+        defined(ALMANACCO_DEMO_SCREEN) > 1
+#error "Le modalita' di servizio (CLEAR, CENTER, DEMO) non si usano insieme"
 #endif
-#if defined(ALMANACCO_CLEAR_SCREEN) || defined(ALMANACCO_CENTER_SCREEN)
+#if defined(ALMANACCO_CLEAR_SCREEN) || defined(ALMANACCO_CENTER_SCREEN) || \
+    defined(ALMANACCO_DEMO_SCREEN)
 #define ALMANACCO_SERVICE_MODE
 #endif
 
@@ -57,6 +64,13 @@
 #include "wifi_portal.h"
 #endif
 
+#ifdef ALMANACCO_DEMO_SCREEN
+#include <esp_attr.h>
+
+#include "demo_scenes.h"
+#include "time_sync.h"
+#endif
+
 #include "board_pins.h"
 #include "display_power.h"
 #include "scheduler.h"
@@ -71,7 +85,7 @@ SET_LOOP_TASK_STACK_SIZE(12 * 1024);
 
 namespace {
 
-constexpr const char* kFirmwareBanner = "Almanacco firmware v0.5.0 meteo";
+constexpr const char* kFirmwareBanner = "Almanacco firmware v0.6.0 giornata";
 
 const char* resetReasonText(esp_reset_reason_t reason) {
   switch (reason) {
@@ -129,6 +143,26 @@ void printBootInfo(esp_sleep_wakeup_cause_t wakeCause) {
   Serial.printf("Causa del risveglio: %s (codice %d)\n", wakeupCauseText(wakeCause),
                 static_cast<int>(wakeCause));
 }
+
+#ifdef ALMANACCO_DEMO_SCREEN
+
+// Scene già mostrate. In memoria RTC, che resta alimentata nel deep sleep:
+// dopo un RESET si riparte dalla prima.
+RTC_DATA_ATTR uint32_t g_scenesShown;
+
+// Una scena per veglia, poi deep sleep: tra una scena e l'altra scheda e
+// pannello restano a riposo, come nel ciclo vero.
+[[noreturn]] void runDemo() {
+  time_sync::applyTimeZone();
+  const uint8_t scene = static_cast<uint8_t>(g_scenesShown % demo_scenes::kCount + 1);
+  ++g_scenesShown;
+  Serial.printf("Modalita' dimostrativa: scena %u di %u\n", static_cast<unsigned>(scene),
+                static_cast<unsigned>(demo_scenes::kCount));
+  screens::showDay(demo_scenes::build(scene));
+  scheduler::sleepUntil(time_sync::nowUs() + static_cast<int64_t>(DEMO_SCENE_S) * 1000000LL);
+}
+
+#endif  // ALMANACCO_DEMO_SCREEN
 
 #ifndef ALMANACCO_SERVICE_MODE
 
@@ -867,6 +901,8 @@ void setup() {
   Serial.println("Modalita' centramento: cinque cornici di prova");
   screens::showCenterTarget();
   scheduler::sleepForever();
+#elif defined(ALMANACCO_DEMO_SCREEN)
+  runDemo();
 #else
   // Il fuso serve a ogni conversione in ora locale, anche senza rete.
   time_sync::applyTimeZone();

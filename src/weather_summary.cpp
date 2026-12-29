@@ -162,10 +162,36 @@ const char* fogName(uint8_t level) {
   return "?";
 }
 
+// Icona di ogni livello del cielo (§4.3 della v0.6).
+fonts::Icon skyIcon(uint8_t level) {
+  switch (static_cast<Sky>(level)) {
+    case Sky::kClear: return fonts::Icon::kDaySunny;
+    case Sky::kPartlyCloudy: return fonts::Icon::kDayCloudy;
+    case Sky::kOvercast: return fonts::Icon::kCloudy;
+    case Sky::kDrizzle: return fonts::Icon::kSprinkle;
+    case Sky::kRain: return fonts::Icon::kRain;
+    case Sky::kFreezingRain: return fonts::Icon::kSleet;
+    case Sky::kThunderstorm: return fonts::Icon::kThunderstorm;
+  }
+  return fonts::Icon::kCloudy;
+}
+
+// "alle 17", "all'1", "a mezzanotte" (§6.2 della v0.6).
+void formatAtHour(char* out, size_t size, uint8_t hour) {
+  if (hour == 0) {
+    snprintf(out, size, "a mezzanotte");
+  } else if (hour == 1) {
+    snprintf(out, size, "all'1");
+  } else {
+    snprintf(out, size, "alle %u", static_cast<unsigned>(hour));
+  }
+}
+
 // Condizioni da mostrare, nell'ordine cielo e pioggia, neve, nebbia.
 struct Condition {
   const char* name;
   const Worst* worst;
+  fonts::Icon icon;
 };
 struct Conditions {
   size_t count;
@@ -180,13 +206,13 @@ Conditions conditions(const Summary& s) {
   c.onlyClear = clear && !others;
   // Il sereno accanto a neve o nebbia confonderebbe: si omette (§8.2).
   if (s.sky.present && (!clear || !others)) {
-    c.item[c.count++] = {skyName(s.sky.level), &s.sky};
+    c.item[c.count++] = {skyName(s.sky.level), &s.sky, skyIcon(s.sky.level)};
   }
   if (s.snow.present) {
-    c.item[c.count++] = {snowName(s.snow.level), &s.snow};
+    c.item[c.count++] = {snowName(s.snow.level), &s.snow, fonts::Icon::kSnow};
   }
   if (s.fog.present) {
-    c.item[c.count++] = {fogName(s.fog.level), &s.fog};
+    c.item[c.count++] = {fogName(s.fog.level), &s.fog, fonts::Icon::kFog};
   }
   return c;
 }
@@ -348,6 +374,42 @@ Lines buildLines(const Summary& s, const char* staleTime) {
     addLine(lines, false, "da Open-Meteo");
   }
   return lines;
+}
+
+DayTexts buildDayTexts(const Summary& s, const char* staleTime) {
+  DayTexts t = {};
+  t.available = s.available;
+  if (!s.available) {
+    return t;
+  }
+  const Conditions c = conditions(s);
+  t.count = static_cast<uint8_t>(c.count);
+  t.icon = fonts::Icon::kDaySunny;
+  for (size_t i = 0; i < c.count; ++i) {
+    char when[16] = "fino a sera";
+    // Il sereno non ha mai un'ora: se è l'unica condizione, vale per tutte.
+    if (!c.onlyClear && !c.item[i].worst->untilEvening) {
+      formatAtHour(when, sizeof(when), c.item[i].worst->hour);
+    }
+    snprintf(t.condition[i], sizeof(t.condition[i]), "%s %s", c.item[i].name, when);
+    // L'enumerazione è già in ordine di importanza: vince il valore minore.
+    if (c.item[i].icon < t.icon) {
+      t.icon = c.item[i].icon;
+    }
+  }
+  if (s.hasTemps) {
+    snprintf(t.temps, sizeof(t.temps), "Min %d°, max %d°", s.minC, s.maxC);
+  }
+  if (s.hasProbability) {
+    snprintf(t.rain, sizeof(t.rain), s.probability == 0 ? "%s %u%%" : "%s fino al %u%%",
+             s.snow.present ? "Pioggia o neve" : "Pioggia", static_cast<unsigned>(s.probability));
+  }
+  if (staleTime != nullptr) {
+    snprintf(t.source, sizeof(t.source), "da Open-Meteo, dati delle %s", staleTime);
+  } else {
+    snprintf(t.source, sizeof(t.source), "da Open-Meteo");
+  }
+  return t;
 }
 
 void formatSerial(char* out, size_t size, const Summary& s) {

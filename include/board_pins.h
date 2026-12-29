@@ -81,10 +81,41 @@ constexpr uint8_t EPD_ROTATION = 1;
 // attiva, guardando il display in verticale: positivo = verso destra e verso
 // il basso (4,902 px/mm). Misurato al banco il 29/12/2026: il cavetto obbliga
 // a montare il display circa 3 mm fuori centro in orizzontale, e Flavio ha
-// scelto di spostare il disegno invece del cartoncino. Oggi lo usa solo la
-// modalità centramento.
+// scelto di spostare il disegno invece del cartoncino. Lo usa solo la modalità
+// centramento: i margini della zona sicura, qui sotto, lo comprendono già.
 constexpr int16_t MAT_OFFSET_X_PX = 15;
 constexpr int16_t MAT_OFFSET_Y_PX = 0;
+
+// --- Zona sicura (§3 della specifica v0.6) ---------------------------------
+
+// Margini in pixel tra il bordo dell'area attiva e la zona che il
+// passe-partout lascia libera, guardando il display in verticale con
+// EPD_ROTATION = 1. Misurati al centramento del 29/12/2026. Sono
+// indipendenti: si correggono uno alla volta.
+constexpr int16_t SAFE_MARGIN_LEFT_PX = 47;
+constexpr int16_t SAFE_MARGIN_RIGHT_PX = 17;
+constexpr int16_t SAFE_MARGIN_TOP_PX = 72;
+constexpr int16_t SAFE_MARGIN_BOTTOM_PX = 72;
+
+// Area attiva del pannello in verticale.
+constexpr int16_t EPD_WIDTH_PX = 480;
+constexpr int16_t EPD_HEIGHT_PX = 800;
+
+// Zona sicura nelle coordinate del disegno: con il pannello girato di 180°
+// (rotazione 3) i margini opposti si scambiano.
+constexpr bool EPD_UPSIDE_DOWN = EPD_ROTATION == 3;
+constexpr int16_t SAFE_X = EPD_UPSIDE_DOWN ? SAFE_MARGIN_RIGHT_PX : SAFE_MARGIN_LEFT_PX;
+constexpr int16_t SAFE_Y = EPD_UPSIDE_DOWN ? SAFE_MARGIN_BOTTOM_PX : SAFE_MARGIN_TOP_PX;
+constexpr int16_t SAFE_WIDTH = EPD_WIDTH_PX - SAFE_MARGIN_LEFT_PX - SAFE_MARGIN_RIGHT_PX;
+constexpr int16_t SAFE_HEIGHT = EPD_HEIGHT_PX - SAFE_MARGIN_TOP_PX - SAFE_MARGIN_BOTTOM_PX;
+static_assert(SAFE_WIDTH >= 400 && SAFE_HEIGHT >= 640,
+              "Zona sicura troppo piccola per l'impaginazione: chiedere a Flavio (§3)");
+
+// --- Ambiente dimostrativo (§9.1 della v0.6) -------------------------------
+
+// Durata di ogni scena: abbastanza per guardarla e fotografarla. Waveshare
+// raccomanda almeno 180 s tra due refresh.
+constexpr uint32_t DEMO_SCENE_S = 3UL * 60UL;
 
 // --- Seriale ---------------------------------------------------------------
 
@@ -306,6 +337,16 @@ constexpr size_t EVENTS_SHOWN_MAX = 8;
 // Eventi al massimo sulla schermata 4 quando c'è anche il blocco del meteo
 // (§8.2 della v0.5), che occupa fino a 7 righe.
 constexpr size_t EVENTS_SHOWN_WITH_WEATHER = 6;
+
+// Caratteri conservati di ogni titolo, "…" compreso (§5 della v0.6): due
+// righe del display ne contengono circa 55, e la memoria RTC è poca.
+constexpr size_t EVENT_STORED_TITLE_CHARS = 60;
+
+// Righe di eventi al massimo sulla schermata della giornata (§6.5 della
+// v0.6): con sette titoli su due righe la zona sicura è piena. Se non ci
+// stanno tutti, una riga in fondo dice quanti altri ce ne sono e gli eventi
+// mostrati sono al massimo uno in meno.
+constexpr size_t DAY_ROWS_MAX = 7;
 
 // Lunghezza massima del codice unico incollato nella pagina (§4). Un codice
 // vero è lungo circa 150 caratteri.

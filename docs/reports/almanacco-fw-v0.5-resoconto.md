@@ -2,7 +2,7 @@
 
 *28 dicembre 2026 · Claude Code (Claude Opus 5.6) con Flavio Gambardella*
 
-Comportamento e costanti sono nella specifica: [docs/specs/almanacco-spec-fw-v0.5-meteo.md](specs/almanacco-spec-fw-v0.5-meteo.md). Qui solo ciò che lì non c'è. **Collaudo al banco superato il 29/12/2026**: esiti e misure nel §13 della specifica.
+Comportamento e costanti sono nella specifica: [docs/specs/almanacco-spec-fw-v0.5-meteo.md](../specs/almanacco-spec-fw-v0.5-meteo.md). Qui solo ciò che lì non c'è. **Collaudo al banco superato il 29/12/2026**: esiti e misure nel §13 della specifica.
 
 ## I CAP
 

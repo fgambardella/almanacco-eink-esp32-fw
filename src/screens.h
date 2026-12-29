@@ -14,6 +14,7 @@
 
 #include "connectivity_check.h"
 #include "cycle_state.h"
+#include "day_layout.h"
 #include "event_source.h"
 #include "setup_check.h"
 #include "weather_summary.h"
@@ -32,6 +33,10 @@ RefreshOutcome showBlank();
 
 // Modalità centramento: cinque cornici di prova, croce e legenda.
 RefreshOutcome showCenterTarget();
+
+// Schermata della giornata (§6 della v0.6): impagina, disegna e ne scrive il
+// riassunto in seriale.
+RefreshOutcome showDay(const day_layout::Input& input);
 
 // Schermata 1 "Istruzioni": nome e password dell'hotspot, indirizzo della pagina.
 RefreshOutcome showInstructions(const String& apSsid, const String& apPass);

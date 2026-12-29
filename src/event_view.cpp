@@ -24,15 +24,19 @@ void formatHhmm(char* out, size_t size, int16_t minutes) {
 }  // namespace
 
 bool isConcluded(const Event& e, int16_t refMin) {
-  if (refMin < 0 || e.allDay || e.endMin == kOutsideDay) {
+  return isConcluded(e.allDay, e.startMin, e.endMin, refMin);
+}
+
+bool isConcluded(bool allDay, int16_t startMin, int16_t endMin, int16_t refMin) {
+  if (refMin < 0 || allDay || endMin == kOutsideDay) {
     return false;
   }
   // Un promemoria di durata zero proprio all'ora di riferimento sta per
   // cominciare: con la regola generale sparirebbe prima di essere visto.
-  if (e.startMin == e.endMin) {
-    return e.startMin < refMin;
+  if (startMin == endMin) {
+    return startMin < refMin;
   }
-  return e.endMin <= refMin;
+  return endMin <= refMin;
 }
 
 Visible select(const EventList& list, int16_t refMin, size_t maxShown) {

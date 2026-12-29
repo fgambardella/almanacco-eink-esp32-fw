@@ -2,7 +2,7 @@
 
 *27 dicembre 2026 · Claude Code (Claude Opus 5.6) con Flavio Gambardella*
 
-Comportamento, costanti e collaudo sono nella specifica: [docs/specs/almanacco-spec-fw-v0.4-eventi.md](specs/almanacco-spec-fw-v0.4-eventi.md). Qui solo ciò che lì non c'è.
+Comportamento, costanti e collaudo sono nella specifica: [docs/specs/almanacco-spec-fw-v0.4-eventi.md](../specs/almanacco-spec-fw-v0.4-eventi.md). Qui solo ciò che lì non c'è.
 
 ## Decisioni di Flavio durante l'implementazione
 

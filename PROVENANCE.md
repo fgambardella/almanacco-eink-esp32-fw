@@ -4,6 +4,23 @@ Il firmware di Almanacco è scritto **senza consultare il codice di altri proget
 
 Questo file si aggiorna a ogni versione.
 
+## v0.6.0 "Schermata della giornata" (29 dicembre 2026, in corso)
+
+**Implementazione**: Claude Code (modello Claude Opus 5.6, Anthropic), in una sessione nuova, sotto la supervisione di Flavio Gambardella, a partire dalla specifica [docs/specs/almanacco-spec-fw-v0.6-giornata.md](docs/specs/almanacco-spec-fw-v0.6-giornata.md) e dalle sue immagini di riferimento. Nessun progetto di calendario e-ink è stato cercato, aperto o consultato, comprese icone e font. Nessuna libreria nuova nel firmware.
+
+### Fonti consultate
+
+| Fonte | Cosa è stato usato | Link | Licenza |
+| --- | --- | --- | --- |
+| Specifica Almanacco v0.6 e immagini delle sette scene | Comportamento, testi, misure; posizioni esatte e arrotondamento degli avanzamenti ricavati dal confronto con le immagini | `docs/specs/` | del progetto |
+| Archivo (Google Fonts, commit `56384eb`) | Font variabile, pesi 400 e 700, larghezza 100 | https://github.com/google/fonts/tree/main/ofl/archivo | OFL-1.1 |
+| Source Sans 3 (Google Fonts, commit `914ec11`) | Font variabile, pesi 400, 500, 600 e 700 | https://github.com/google/fonts/tree/main/ofl/sourcesans3 | OFL-1.1 |
+| Weather Icons (commit `f7f6810`) | Nove icone; autori dalla tabella dei nomi del font, licenza dal README | https://github.com/erikflowers/weather-icons | OFL-1.1 |
+| Pillow 13.0.0 (con FreeType) | Disegno dei caratteri a 1 bit sul computer, non nel firmware | https://pillow.readthedocs.io | MIT-CMU |
+| Adafruit GFX 1.13.0, `gfxfont.h` e `Adafruit_GFX.cpp` | Formato `GFXfont`; disegno su `GFXcanvas1` nelle prove sul computer | copia installata da PlatformIO | BSD-2-Clause |
+| Conoscenza generale del modello | Unicode (blocchi, sequenze UTF-8 valide), Windows-1252 | https://www.unicode.org | n/d |
+| `clang++` di macOS | Prove sul computer con intestazioni finte scritte per l'occasione (non nel repository) | n/d | n/d |
+
 ## Centramento del display, primo passo della v0.6 (29 dicembre 2026)
 
 Modalità centramento (ambiente PlatformIO `lolin_d32_center`, flag `ALMANACCO_CENTER_SCREEN`), a partire dalla specifica [docs/specs/almanacco-spec-fw-v0.6-centramento.md](docs/specs/almanacco-spec-fw-v0.6-centramento.md) e da un'immagine di esempio di Flavio Gambardella. **Implementazione**: Claude Code (modello Claude Opus 5.6, Anthropic), sotto la supervisione di Flavio Gambardella. **Nessuna nuova fonte e nessuna libreria nuova.** Sono state usate solo API già elencate per la v0.1 (`fillRect()`, `getTextBounds()` e testo di Adafruit GFX 1.13.0) e un altro font della stessa libreria, `FreeSans9pt7b` (GNU FreeFont, GPL-3.0 con eccezione per i font). Nessun progetto di calendario e-ink è stato cercato, aperto o consultato.
