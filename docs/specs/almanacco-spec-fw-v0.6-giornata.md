@@ -4,7 +4,7 @@
 
 Questa specifica descrive **solo il comportamento** della v0.6. Parte dal firmware v0.5.0 con la modalità di centramento già aggiunta (`claude/almanacco-spec-fw-v0.6-centramento.md`). Tutto ciò che qui non è detto resta come nella v0.5.
 
-**Pronta per l'implementazione.** Le immagini di riferimento sono nella cartella `almanacco-v0.6-scene/` accanto a questa specifica (§9.1). Se un'immagine e il testo non coincidono, **vale il testo**: segnalarlo a Flavio.
+**Implementata e collaudata al banco il 29/12/2026**, con quattro casi rinviati (§15). Le immagini di riferimento sono nella cartella `almanacco-v0.6-scene/` accanto a questa specifica (§9.1). Se un'immagine e il testo non coincidono, **vale il testo**: segnalarlo a Flavio.
 
 ---
 
@@ -185,11 +185,13 @@ In fondo alla zona sicura, in `piccolo_17`, riga di 20 px:
 | Caso | Testo |
 | --- | --- |
 | Ultimo tentativo riuscito | `Aggiornato alle 08:00` |
-| Fallito, ultimo successo oggi | `Ultimo aggiornamento riuscito alle 14:00` |
-| Fallito, ultimo successo ieri | `Ultimo aggiornamento riuscito ieri alle 23:00` |
-| Fallito, più vecchio | `Ultimo aggiornamento riuscito il 27/12 alle 23:00` |
+| Fallito, ultimo successo oggi | `Non aggiornato dalle 14:00` |
+| Fallito, ultimo successo ieri | `Non aggiornato da ieri alle 23:00` |
+| Fallito, più vecchio | `Non aggiornato dal 27/12 alle 23:00` |
 | Fallito, mai riuscito dal RESET | `Mai aggiornato` |
 | Eventi ricevuti, ora mai sincronizzata | `Ora non disponibile` |
+
+A destra, sulla stessa riga e nello stesso font, `Almanacco v0.6.0`: nome e versione del firmware, da una sola costante usata anche in seriale. I testi dopo un errore sono corti perché ci stiano entrambi.
 
 "Riuscito" ha il significato della v0.4 (§5.3): un errore del solo meteo non conta.
 
@@ -238,11 +240,11 @@ Schermate 1 "Istruzioni", 2 "Esito" e 3 "Configurazione non completata":
 | --- | --- | --- | --- |
 | 1 | Mar 29/12/2026 08:00 | Giornata tipo, tutto il giorno, accenti | Aggiornato alle 08:00 |
 | 2 | Lun 11/01/2027 08:00 | Sette eventi su due righe, titolo tagliato | Aggiornato alle 08:00 |
-| 3 | Dom 31/01/2027 10:00 | Dodici eventi, tre condizioni, un calendario non letto, meteo vecchio, ultimo tentativo fallito | Ultimo aggiornamento riuscito alle 09:00 |
+| 3 | Dom 31/01/2027 10:00 | Dodici eventi, tre condizioni, un calendario non letto, meteo vecchio, ultimo tentativo fallito | Non aggiornato dalle 09:00 |
 | 4 | Mer 13/01/2027 10:00 | Evento cominciato ieri, durata zero, emoji, evento che finisce domani | Aggiornato alle 10:00 |
 | 5 | Mer 30/12/2026 08:00 | Nessun evento, sereno | Aggiornato alle 08:00 |
-| 6 | Mer 30/12/2026 00:00 | Mezzanotte senza rete | Ultimo aggiornamento riuscito ieri alle 23:00 |
-| 7 | Mar 29/12/2026 15:00 | Codice rifiutato, meteo non disponibile | Ultimo aggiornamento riuscito alle 14:00 |
+| 6 | Mer 30/12/2026 00:00 | Mezzanotte senza rete | Non aggiornato da ieri alle 23:00 |
+| 7 | Mar 29/12/2026 15:00 | Codice rifiutato, meteo non disponibile | Non aggiornato dalle 14:00 |
 | 8 | Ven 15/01/2027 08:00 | Icona "poco nuvoloso", più larga della sua colonna | Aggiornato alle 08:00 |
 
 **Dati**, da inserire nel codice della demo. Il meteo si legge nelle immagini.
@@ -254,7 +256,7 @@ Schermate 1 "Istruzioni", 2 "Esito" e 3 "Configurazione non completata":
 - **Scena 7**: gli eventi della scena 1, letti dalla lista conservata.
 - **Scena 8**: 09:30-10:30 `Spesa al mercato`; 16:00-17:00 `Lezione di nuoto di Giulia`; 20:00-22:00 `Pizza con i vicini di casa`. Meteo: `Poco nuvoloso fino a sera`, `Min 2°, max 9°. Pioggia fino al 5%`.
 
-**Immagini di riferimento**: `almanacco-v0.6-scena-1.png` … `-7.png`, 480×800 px a 1 bit, cioè l'intera area attiva con i margini del §3. Sono disegnate con gli stessi font, un carattere alla volta e con avanzamenti interi, come Adafruit GFX. **Devono coincidere** testi, a capo, eventi mostrati, evento evidenziato e posizioni, con 2-3 px di tolleranza. **Possono differire** i singoli pixel delle lettere, che dipendono dal programma usato per generare i font. **Eccezioni**: nella scena 5 il messaggio è su una riga sola (§6.6), diversamente dall'immagine; la scena 8 non ha un'immagine. `almanacco-v0.6-anteprima.png` mostra le sette scene con il passe-partout.
+**Immagini di riferimento**: `almanacco-v0.6-scena-1.png` … `-7.png`, 480×800 px a 1 bit, cioè l'intera area attiva con i margini del §3. Sono disegnate con gli stessi font, un carattere alla volta e con avanzamenti interi, come Adafruit GFX. **Devono coincidere** testi, a capo, eventi mostrati, evento evidenziato e posizioni, con 2-3 px di tolleranza. **Possono differire** i singoli pixel delle lettere, che dipendono dal programma usato per generare i font. **Eccezioni**: la riga in fondo ha i testi nuovi e, a destra, nome e versione (§6.7); nella scena 5 il messaggio è su una riga sola (§6.6), diversamente dall'immagine; la scena 8 non ha un'immagine. `almanacco-v0.6-anteprima.png` mostra le sette scene con il passe-partout.
 
 ## 10. Verifiche automatiche
 
@@ -296,13 +298,13 @@ Riga finale `Verifiche: N OK, M ERRORE`. Chi implementa può aggiungere casi, no
 
 **Verificabili da Flavio al banco**, con il display già fissato al passe-partout:
 
-1. **Dimostrazione** (`lolin_d32_demo`): le prime sette scene corrispondono alle immagini, tranne il messaggio della 5; tutte e otto sono leggibili e senza nulla coperto dal cartoncino.
+1. **Dimostrazione** (`lolin_d32_demo`): le prime sette scene corrispondono alle immagini, tranne il messaggio della 5 e la riga in fondo; tutte e otto sono leggibili e senza nulla coperto dal cartoncino.
 2. **Lettura a distanza**: scena 1 letta da circa un metro. Annotare che cosa si legge a fatica.
 3. **Verifiche automatiche**: tutte `OK`.
 4. **Aggiornamento senza perdite**: rete, calendario e località ancora salvati.
 5. **Dopo la configurazione**: compare subito la giornata.
 6. **Ciclo**: almeno 10 risvegli con eventi veri, compreso un titolo con accenti. La fascia passa all'evento successivo quando il primo finisce.
-7. **Errore di rete**: con internet assente, gli eventi restano e la riga diventa `Ultimo aggiornamento riuscito alle HH:MM`; al ritorno di internet torna `Aggiornato alle HH:MM`.
+7. **Errore di rete**: con internet assente, gli eventi restano e la riga diventa `Non aggiornato dalle HH:MM`; al ritorno di internet torna `Aggiornato alle HH:MM`.
 8. **Chiave cambiata** (`nuovaChiave`): gli eventi restano e compare l'avviso. Poi ripristinare il codice.
 9. **Schermate 1, 2 e 3**: dentro la zona sicura, accenti corretti, password dell'hotspot facile da ricopiare.
 10. **Segreti** assenti dalla seriale.
@@ -339,7 +341,40 @@ Il caso 7 copre anche la verifica "internet assente" rinviata dalla v0.3.1 e dal
 
 ## 15. Collaudo al banco
 
-Da compilare.
+**Concluso il 29/12/2026** con il ciclo di 2 minuti (`lolin_d32_fast`). Per decisione di Flavio i casi 2, 7, 9 (schermate 2 e 3) e 11 sono rinviati al collaudo finale, prima della 1.0. Resoconto: [docs/reports/almanacco-fw-v0.6-resoconto.md](../reports/almanacco-fw-v0.6-resoconto.md).
+
+| Caso (§11) | Data | Esito |
+| --- | --- | --- |
+| 1. Dimostrazione | 29/12/2026 | Superato: otto scene corrette, nulla coperto dal cartoncino. Foto in [docs/reports/almanacco-v0.6-photos](../reports/almanacco-v0.6-photos) |
+| 2. Lettura a distanza | | Rinviato al collaudo finale: scene giudicate a posto, ma lettura da un metro non annotata |
+| 3. Verifiche automatiche | 29/12/2026 | Superato: 276 OK, 0 ERRORE; 277 OK, 0 ERRORE con la riga in fondo definitiva |
+| 4. Aggiornamento senza perdite | 29/12/2026 | Superato: rete, calendario e località ancora salvati |
+| 5. Dopo la configurazione | 29/12/2026 | Superato: giornata circa 10 s dopo la chiusura dell'hotspot |
+| 6. Ciclo | 29/12/2026 | Superato: 14 risvegli su 14 riusciti, con `Cena da Niccolò` tra gli eventi; alle 18:30 la fascia è passata all'evento successivo |
+| 7. Errore di rete | | Rinviato al collaudo finale: la rete serviva ad altri. Eventi conservati, ora ferma e ripresa da sola sono stati visti nel caso 8; manca la prova con internet davvero assente |
+| 8. Chiave cambiata | 29/12/2026 | Superato: due aggiornamenti rifiutati (`chiave errata`), eventi rimasti con l'ora ferma alle 18:48. Rimessa la chiave precedente nelle proprietà dello script, la cornice si è ripresa da sola al risveglio dopo, senza RESET. Inserimento di un codice nuovo dal portale non riprovato: codice invariato dalla v0.5 |
+| 9. Schermate 1, 2 e 3 | 29/12/2026 (schermata 1) | Schermata 1 a posto. Schermate 2 e 3 rinviate al collaudo finale: controllate solo sul computer, dentro la zona sicura |
+| 10. Segreti | 29/12/2026 | Superato: nei registri del 29/12 nessun URL dello script, chiave o coordinata. La password dell'hotspot è stampata apposta |
+| 11. Stacco dell'USB | | Rinviato al collaudo finale |
+
+Nome e versione nella riga in fondo sono stati aggiunti dopo il caso 6: i casi 4 e 6 sono stati provati prima, i casi 3 e 5 ripetuti dopo, il caso 8 provato solo dopo.
+
+**Misure del ciclo**, dalle ultime statistiche stampate in ciascuna delle due serie. I 2 risvegli falliti della seconda sono quelli voluti del caso 8.
+
+| Misura | Prima serie, 12 risvegli | Seconda serie, 6 risvegli (2 falliti) |
+| --- | --- | --- |
+| Eventi, totale | 4628-5942 ms, media 5302 | 4946-5732 ms, media 5209 (4 misure) |
+| Meteo | 1495-2010 ms, media 1644 (4 misure) | 1501-1801 ms, media 1651 (2 misure) |
+| Radio accesa con il meteo | 8,8-9,8 s, media 9,3 | 8,7-9,8 s, media 9,3 |
+| Radio accesa senza il meteo | 6,9-8,5 s, media 7,7 | 6,0-7,6 s, media 6,7 |
+| Ritardo sull'ora | +1,7-2,5 s, media +2,2 | +0,3-2,7 s, media +2,1 |
+| Deriva stimata finale | +1,22 % | +1,31 % |
+
+Nessun risveglio in anticipo da correggere, memoria RTC sempre valida, refresh completo in 3,3 s.
+
+Memoria libera minima: 48 KB con l'hotspot (limite 30 KB), 82 KB nel ciclo.
+
+Misure della compilazione: flash 81,1 % (ambiente normale) e 85,1 % (rapido), con 47 KB di font e icone; stato in memoria RTC 1888 byte, di cui 1336 per gli eventi.
 
 ## 16. Revisioni
 
@@ -347,5 +382,6 @@ Da compilare.
 | --- | --- | --- |
 | 0.6.0 | 29/12/2026 | Prima stesura |
 | 0.6.0 | 29/12/2026 | Margini definitivi dalle misure del centramento: 47, 17, 72 e 72 px (§3) |
+| 0.6.0 | 29/12/2026 | Nome e versione a destra nella riga in fondo; testi dopo un errore accorciati in `Non aggiornato dalle…` (§6.7) |
 | 0.6.0 | 29/12/2026 | Correzioni durante l'implementazione, confermate da Flavio: accenti separati ricomposti (§4.2), `Nessun evento oggi` su una riga (§6.6), esempio della seriale (§8), scena 8 (§9.1) |
 | 0.6.0 | 29/12/2026 | Confermate le quattro scelte (§13); scene della demo con dati e immagini di riferimento (§9.1) |

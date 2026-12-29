@@ -82,11 +82,11 @@ void formatDate(char* out, size_t size, const struct tm& day) {
   snprintf(out, size, "%s %d %s", kDays[day.tm_wday % 7], day.tm_mday, kMonths[day.tm_mon % 12]);
 }
 
-void layoutDate(Layout& out, const Input& in) {
+void layoutDate(Layout& out, const Input& in, bool listValid) {
   char text[kTextSize] = "Ora non disponibile";
   if (in.referenceS != 0) {
     formatDate(text, sizeof(text), localTime(in.referenceS));
-  } else if (in.linked && event_source::isValidDate(in.list->date)) {
+  } else if (listValid) {
     struct tm day = {};
     if (sscanf(in.list->date, "%d-%d-%d", &day.tm_year, &day.tm_mon, &day.tm_mday) == 3) {
       day.tm_year -= 1900;
@@ -168,24 +168,25 @@ int16_t layoutWeather(Layout& out, const Input& in, int16_t y, int16_t width) {
   return y + kWeatherGap;
 }
 
-// "ieri alle 23:00", "alle 14:00", "il 27/12 alle 23:00".
+// "Non aggiornato dalle 14:00", "... da ieri alle 23:00", "... dal 27/12 alle
+// 23:00". Testi corti: accanto deve starci il nome con la versione.
 void formatLastUpdate(char* out, size_t size, int64_t updateS, int64_t referenceS) {
   const struct tm t = localTime(updateS);
-  char day[16] = "";
+  char since[20] = "dalle";
   if (referenceS != 0 && updateS < weather_source::localMidnight(referenceS, 0)) {
     if (updateS >= weather_source::localMidnight(referenceS, -1)) {
-      snprintf(day, sizeof(day), "ieri ");
+      snprintf(since, sizeof(since), "da ieri alle");
     } else {
-      snprintf(day, sizeof(day), "il %d/%d ", t.tm_mday % 100, (t.tm_mon + 1) % 100);
+      snprintf(since, sizeof(since), "dal %d/%d alle", t.tm_mday % 100, (t.tm_mon + 1) % 100);
     }
   }
-  snprintf(out, size, "Ultimo aggiornamento riuscito %salle %02d:%02d", day, t.tm_hour % 100,
-           t.tm_min % 100);
+  snprintf(out, size, "Non aggiornato %s %02d:%02d", since, t.tm_hour % 100, t.tm_min % 100);
 }
 
 // Riga di aggiornamento e avviso (§6.7); restituisce dove finisce lo spazio
 // per gli eventi.
-int16_t layoutFooter(Layout& out, const Input& in, bool listValid, int16_t height) {
+int16_t layoutFooter(Layout& out, const Input& in, bool listValid, int16_t width,
+                     int16_t height) {
   int16_t y = height - kSmallLine;
   char text[kTextSize];
   if (!in.hasUpdate) {
@@ -199,6 +200,8 @@ int16_t layoutFooter(Layout& out, const Input& in, bool listValid, int16_t heigh
     formatLastUpdate(text, sizeof(text), in.lastUpdateS, in.referenceS);
   }
   setText(out.update, y + kSmallBaseline, text);
+  setText(out.version, y + kSmallBaseline, "Almanacco v" FIRMWARE_VERSION);
+  out.versionX = width - text_layout::width(fonts::piccolo_17, out.version.text);
 
   text[0] = '\0';
   if (in.codeRejected) {
@@ -365,12 +368,16 @@ uint16_t countRemaining(const event_store::List& list, int16_t refMin) {
 
 void compute(Layout& out, const Input& in, int16_t width, int16_t height) {
   memset(&out, 0, sizeof(out));
-  layoutDate(out, in);
+  // Senza ora di riferimento vale solo la lista appena ricevuta: dopo un
+  // errore non si può dire di che giorno sia.
+  const bool listValid =
+      in.linked && (in.referenceS != 0 ? event_store::isValidFor(*in.list, in.referenceS)
+                                       : in.lastOk && event_source::isValidDate(in.list->date));
+  layoutDate(out, in, listValid);
   out.ruleTop = layoutWeather(out, in, kDateHeight + kDateGap, width);
 
-  const bool listValid = in.linked && event_store::isValidFor(*in.list, in.referenceS);
   const int16_t top = out.ruleTop + kRuleHeight;
-  out.listLimit = layoutFooter(out, in, listValid, height);
+  out.listLimit = layoutFooter(out, in, listValid, width, height);
   out.listBottom = top;
 
   const Message* message = nullptr;

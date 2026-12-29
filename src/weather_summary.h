@@ -84,23 +84,6 @@ bool isStale(const weather_source::Forecast& forecast, int64_t referenceS, uint3
 
 // --- Testi -----------------------------------------------------------
 
-constexpr size_t kLineSize = 48;
-constexpr size_t kMaxLines = 7;
-
-struct Line {
-  char text[kLineSize];
-  bool indented;
-};
-
-struct Lines {
-  uint8_t count;
-  Line line[kMaxLines];
-};
-
-// Blocco del meteo della schermata 4 (§8.2). staleTime è l'ora dei dati
-// ("HH:MM") se sono vecchi, altrimenti nullptr.
-Lines buildLines(const Summary& summary, const char* staleTime);
-
 // Testi del meteo per la schermata della giornata (§6.2 della v0.6), in
 // UTF-8. Una stringa vuota è una parte da omettere.
 struct DayTexts {
@@ -112,7 +95,7 @@ struct DayTexts {
   char rain[32];             // "Pioggia fino al 70%"
   char source[40];           // "da Open-Meteo, dati delle 06:00"
 };
-// staleTime come in buildLines().
+// staleTime è l'ora dei dati ("HH:MM") se sono vecchi, altrimenti nullptr.
 DayTexts buildDayTexts(const Summary& summary, const char* staleTime);
 
 // "ore rimanenti 14-24: temporale ore 17, pioggia 70%", per la seriale (§8.3).

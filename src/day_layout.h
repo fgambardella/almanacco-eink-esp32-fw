@@ -84,6 +84,8 @@ struct Layout {
 
   Text notice;          // avviso, vuoto se non c'è
   Text update;          // riga di aggiornamento
+  Text version;         // nome e versione, a destra sulla stessa riga
+  int16_t versionX;
 
   // Per la seriale (§8).
   uint16_t remaining;    // eventi non conclusi, anche quelli non mostrati

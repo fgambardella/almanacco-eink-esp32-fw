@@ -34,7 +34,7 @@ struct List {
 void store(List& out, const event_source::EventList& list);
 
 // true se la lista è del giorno dell'ora piena di riferimento. Senza
-// riferimento (0) vale qualunque lista ricevuta.
+// riferimento (0) non si può sapere: false.
 bool isValidFor(const List& list, int64_t referenceS);
 
 }  // namespace event_store

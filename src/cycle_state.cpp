@@ -17,13 +17,14 @@ namespace {
 // Marcatore di validità: la memoria RTC dopo l'accensione è azzerata, ma un
 // valore scelto a caso distingue anche uno stato lasciato da un firmware
 // diverso. Va cambiato se cambia la struttura State.
-constexpr uint32_t kValidMarker = 0xA1A0C050;
+constexpr uint32_t kValidMarker = 0xA1A0C060;
 
 // RTC_DATA_ATTR mette la variabile nella memoria RTC lenta: il suo valore
 // iniziale (tutto zero) viene scritto solo agli avvii che non sono un
 // risveglio dal deep sleep, quindi al risveglio ritroviamo i dati lasciati
 // prima di dormire.
 RTC_DATA_ATTR State g_state;
+static_assert(sizeof(State) <= 4096, "La memoria RTC lenta e' di 8 KB in tutto");
 
 using connectivity_check::Error;
 using connectivity_check::Result;
@@ -110,15 +111,14 @@ const char* outcomeText(Outcome outcome) {
   return "?";
 }
 
-void formatLastOutcome(char* out, size_t size) {
-  if (g_state.lastOutcome == Outcome::kEvents) {
-    event_source::formatError(out, size, g_state.lastEventError, g_state.lastEventHttpStatus);
-  } else if (g_state.lastOutcome == Outcome::kAssociationOther) {
-    snprintf(out, size, "%s, codice WiFi %d", outcomeText(g_state.lastOutcome),
-             g_state.lastWifiReason);
-  } else {
-    snprintf(out, size, "%s", outcomeText(g_state.lastOutcome));
+bool codeRejected() {
+  using event_source::Error;
+  if (g_state.lastOutcome != Outcome::kEvents) {
+    return false;
   }
+  return g_state.lastEventError == Error::kWrongKey ||
+         g_state.lastEventError == Error::kAccessDenied ||
+         (g_state.lastEventError == Error::kHttpStatus && g_state.lastEventHttpStatus == 404);
 }
 
 void addCheckTimes(const Result& check) {

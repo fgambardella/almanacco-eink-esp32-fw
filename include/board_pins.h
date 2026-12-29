@@ -9,13 +9,19 @@
 // e della prova di connettività, dalla v0.3 quelle dell'ora e del ciclo di
 // aggiornamento, dalla v0.3.1 quelle del client NTP e della deriva, dalla
 // v0.4 quelle della richiesta degli eventi, dalla v0.5 quelle del meteo e
-// della ricerca della località: ogni durata e ogni timeout si
-// cambia in un posto solo.
+// della ricerca della località, dalla v0.6 i margini della zona sicura: ogni
+// durata e ogni timeout si cambia in un posto solo.
 
 #pragma once
 
 #include <stddef.h>
 #include <stdint.h>
+
+// --- Versione --------------------------------------------------------------
+
+// Versione del firmware, in un punto solo: la usano la seriale all'avvio e la
+// riga in fondo alla schermata della giornata.
+#define FIRMWARE_VERSION "0.6.0"
 
 // --- Collegamenti tra LOLIN D32 e Waveshare e-Paper Driver HAT -------------
 //
@@ -329,14 +335,6 @@ constexpr size_t EVENTS_MAX_HEADER_LINE = 2048;
 constexpr size_t EVENTS_MAX_COUNT = 20;
 constexpr size_t EVENT_TITLE_MAX_CHARS = 80;
 constexpr size_t EVENT_TITLE_MAX_BYTES = EVENT_TITLE_MAX_CHARS * 4;
-
-// Eventi al massimo sulla schermata 4 (§6): con le altre righe sono quelli
-// che ci stanno in 800 pixel di altezza.
-constexpr size_t EVENTS_SHOWN_MAX = 8;
-
-// Eventi al massimo sulla schermata 4 quando c'è anche il blocco del meteo
-// (§8.2 della v0.5), che occupa fino a 7 righe.
-constexpr size_t EVENTS_SHOWN_WITH_WEATHER = 6;
 
 // Caratteri conservati di ogni titolo, "…" compreso (§5 della v0.6): due
 // righe del display ne contengono circa 55, e la memoria RTC è poca.

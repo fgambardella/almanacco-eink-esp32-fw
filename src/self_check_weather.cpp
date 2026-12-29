@@ -79,24 +79,30 @@ void setSamples(int64_t dayS, const std::vector<Sample>& samples) {
   }
 }
 
-// Righe del blocco del meteo unite da " | ", senza attribuzione.
+// Testi del meteo uniti da " | ", senza attribuzione.
 String linesText(int64_t referenceS) {
-  const weather_summary::Lines lines =
-      weather_summary::buildLines(weather_summary::compute(*g_forecast, referenceS), nullptr);
+  const weather_summary::DayTexts t =
+      weather_summary::buildDayTexts(weather_summary::compute(*g_forecast, referenceS), nullptr);
+  if (!t.available) {
+    return "Meteo non disponibile";
+  }
   String out;
-  for (uint8_t i = 0; i < lines.count; ++i) {
-    if (strcmp(lines.line[i].text, "da Open-Meteo") == 0) {
-      continue;
+  const auto add = [&](const char* text) {
+    if (text[0] == '\0') {
+      return;
     }
     if (out.length() > 0) {
       out += " | ";
     }
-    out += lines.line[i].text;
+    out += text;
+  };
+  for (uint8_t i = 0; i < t.count; ++i) {
+    add(t.condition[i]);
   }
+  add(t.temps);
+  add(t.rain);
   return out;
 }
-
-#define TITLE "Condizioni peggiori previste: | "
 
 // --- Dati reali di Milano (Appendice A) -------------------------------------------
 
@@ -120,12 +126,12 @@ void runMilanCases() {
     const char* expected;
   };
   static constexpr Case kCases[] = {
-      {"28/12 00:00", kDec28, TITLE "nebbia fitta, ore 00"},
-      {"28/12 06:00", kDec28 + 6 * kHourS, TITLE "nebbia rada, ore 06"},
-      {"28/12 09:00", kDec28 + 9 * kHourS, TITLE "nebbia, ore 09"},
-      {"28/12 12:00", kDec28 + 12 * kHourS, "Sereno fino a sera"},
-      {"29/12 06:00", kDec29 + 6 * kHourS, TITLE "coperto, ore 11 | nebbia fitta, ore 19"},
-      {"29/12 19:00", kDec29 + 19 * kHourS, "Nebbia fitta fino a sera"},
+      {"28/12 00:00", kDec28, "nebbia fitta a mezzanotte"},
+      {"28/12 06:00", kDec28 + 6 * kHourS, "nebbia rada alle 6"},
+      {"28/12 09:00", kDec28 + 9 * kHourS, "nebbia alle 9"},
+      {"28/12 12:00", kDec28 + 12 * kHourS, "sereno fino a sera"},
+      {"29/12 06:00", kDec29 + 6 * kHourS, "coperto alle 11 | nebbia fitta alle 19"},
+      {"29/12 19:00", kDec29 + 19 * kHourS, "nebbia fitta fino a sera"},
       // Aggiunto: oltre i dati in memoria.
       {"30/12 09:00", kDec29 + 33 * kHourS, "Meteo non disponibile"},
   };
@@ -156,7 +162,7 @@ void runConditionCases() {
     reportText("condizioni", name, got.c_str(), expected);
   };
   check("codice 45, visibilita' null", clearDayWith({{9, {45, kNoVisibility, -1}}}),
-        TITLE "nebbia, ore 09");
+        "nebbia alle 9");
   struct VisibilityCase {
     float meters;
     const char* expected;
@@ -169,12 +175,12 @@ void runConditionCases() {
     char name[40];
     char expected[80];
     snprintf(name, sizeof(name), "codice 45, visibilita' %d m", static_cast<int>(v.meters));
-    snprintf(expected, sizeof(expected), TITLE "%s, ore 09", v.expected);
+    snprintf(expected, sizeof(expected), "%s alle 9", v.expected);
     check(name, clearDayWith({{9, {45, v.meters, -1}}}), expected);
   }
   check("codice 45, 1900 m e poi 16000 m",
-        clearDayWith({{9, {45, 1900, -1}}, {10, {45, 16000, -1}}}), TITLE "nebbia, ore 10");
-  check("codice 0, 3860 m", clearDayWith({{9, {0, 3860, -1}}}), "Sereno fino a sera");
+        clearDayWith({{9, {45, 1900, -1}}, {10, {45, 16000, -1}}}), "nebbia alle 10");
+  check("codice 0, 3860 m", clearDayWith({{9, {0, 3860, -1}}}), "sereno fino a sera");
   // Sereno e nebbia rada nella stessa ora: si guarda il calcolo, perché la
   // schermata omette il sereno.
   clearDayWith({{23, {0, 480, -1}}});
@@ -187,37 +193,37 @@ void runConditionCases() {
   check("codice 0, 480 m", text, "cielo 1 livello 0 ore 23, nebbia 1 livello 2 ore 23");
   check("codici 61, 65, 80",
         clearDayWith({{9, {61, 9000, -1}}, {10, {65, 9000, -1}}, {11, {80, 9000, -1}}}),
-        TITLE "pioggia, ore 10");
+        "pioggia alle 10");
   check("codici 75 e 80", clearDayWith({{9, {75, 400, -1}}, {14, {80, 9000, -1}}}),
-        TITLE "pioggia, ore 14 | neve forte, ore 09");
+        "pioggia alle 14 | neve forte alle 9");
   check("neve, probabilita' 60", clearDayWith({{9, {71, 9000, 60}}, {10, {0, 20000, 20}}}),
-        TITLE "neve debole, ore 09 | Pioggia o neve: fino al 60%");
+        "neve debole alle 9 | Pioggia o neve fino al 60%");
   check("23:00, mezzanotte = 95", clearDayWith({{23, {95, 9000, -1}}}, kDec28 + 23 * kHourS),
-        TITLE "temporale, ore 23");
+        "temporale alle 23");
   check("codice sconosciuto in un'ora", clearDayWith({{9, {-1, 100, -1}}, {10, {3, 9000, -1}}}),
-        TITLE "coperto, ore 10");
+        "coperto alle 10");
 
   setSamples(kDec28, std::vector<Sample>(25, Sample{-1, 100, 40}));
   check("tutti i codici null", linesText(kDec28), "Meteo non disponibile");
 
   // Casi aggiunti.
   check("probabilita' 0 e 70", clearDayWith({{9, {0, 20000, 0}}, {15, {0, 20000, 70}}}),
-        "Sereno fino a sera | Pioggia: fino al 70%");
-  check("probabilita' 0", clearDayWith({{9, {0, 20000, 0}}}), "Sereno fino a sera | Pioggia: 0%");
+        "sereno fino a sera | Pioggia fino al 70%");
+  check("probabilita' 0", clearDayWith({{9, {0, 20000, 0}}}), "sereno fino a sera | Pioggia 0%");
   check("probabilita' gia' passata",
         clearDayWith({{8, {0, 20000, 90}}, {15, {0, 20000, 10}}}, kDec28 + 9 * kHourS),
-        "Sereno fino a sera | Pioggia: fino al 10%");
-  check("23:00, sereno", clearDayWith({}, kDec28 + 23 * kHourS), "Sereno fino a sera");
+        "sereno fino a sera | Pioggia fino al 10%");
+  check("23:00, sereno", clearDayWith({}, kDec28 + 23 * kHourS), "sereno fino a sera");
   check("riferimento 14:40", clearDayWith({{14, {63, 9000, -1}}}, kDec28 + 14 * kHourS + 2400),
-        TITLE "pioggia, ore 14");
+        "pioggia alle 14");
   std::vector<Sample> rainAndFog(25, Sample{61, 9000, -1});
   rainAndFog[10] = {55, 9000, -1};
   setSamples(kDec28, rainAndFog);
-  check("pioggia e pioviggine", linesText(kDec28), TITLE "pioggia, ore 00");
-  check("solo pioggia", linesText(kDec28 + 10 * kHourS), "Pioggia fino a sera");
+  check("pioggia e pioviggine", linesText(kDec28), "pioggia a mezzanotte");
+  check("solo pioggia", linesText(kDec28 + 10 * kHourS), "pioggia fino a sera");
   setSamples(kDec28, std::vector<Sample>(25, Sample{3, 100, -1}));
   check("coperto e nebbia sempre", linesText(kDec28),
-        TITLE "coperto fino a sera | nebbia fitta fino a sera");
+        "coperto fino a sera | nebbia fitta fino a sera");
 
   struct DayCase {
     const char* name;
@@ -239,7 +245,7 @@ void runConditionCases() {
   spring[3] = {95, 9000, -1};  // terza ora del giorno: 03:00-04:00, perché le 02 non esistono
   setSamples(kMar28, spring);
   reportText("ore rimanenti", "28/03/2027, terza ora", linesText(kMar28).c_str(),
-             TITLE "temporale, ore 03");
+             "temporale alle 3");
 }
 
 // --- Risposta di Open-Meteo (§6.2) ----------------------------------------------------
@@ -313,9 +319,9 @@ void runResponseCases() {
              "si");
 
   check("massima -0,4", responseJson(kDec28, "[0,45,95]", "[0,20,70]", "", "-0.4"), "accettata");
-  const weather_summary::Lines lines =
-      weather_summary::buildLines(weather_summary::compute(f, kDec28), nullptr);
-  reportText("temperature", "massima -0,4", lines.line[0].text, "Min -4, max 0");
+  const weather_summary::DayTexts texts =
+      weather_summary::buildDayTexts(weather_summary::compute(f, kDec28), nullptr);
+  reportText("temperature", "massima -0,4", texts.temps, "Min -4°, max 0°");
 
   // Aggiunto: il 28/03 dopo il cambio Open-Meteo fa cominciare il giorno con
   // lo scarto dell'ora legale, cioè alle 23:00 vere del 27/03. La data dei
@@ -374,9 +380,9 @@ void runDownloadCases() {
              weather_summary::isStale(f, kDec29 + 11 * kHourS, kHourly), false);
   reportBool("dati vecchi", "delle 09:00 alle 12:00",
              weather_summary::isStale(f, kDec29 + 12 * kHourS, kHourly), true);
-  const weather_summary::Lines lines =
-      weather_summary::buildLines(weather_summary::compute(f, kNow), "09:00");
-  reportText("dati vecchi", "attribuzione", lines.line[lines.count - 1].text,
+  const weather_summary::DayTexts texts =
+      weather_summary::buildDayTexts(weather_summary::compute(f, kNow), "09:00");
+  reportText("dati vecchi", "attribuzione", texts.source,
              "da Open-Meteo, dati delle 09:00");
 }
 

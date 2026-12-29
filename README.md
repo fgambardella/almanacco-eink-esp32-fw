@@ -2,18 +2,18 @@
 
 **Almanacco** è un calendario da parete su carta elettronica (e-ink) per la famiglia, basato su ESP32.
 
-Questa è la versione **v0.5.0 "Meteo del giorno"**. A ogni accensione o reset la cornice:
+Questa è la versione **v0.6.0 "Schermata della giornata"**. A ogni accensione o reset la cornice:
 
 1. apre un **hotspot WiFi protetto** (`Almanacco-XXXX`) e mostra sul display come collegarsi;
 2. serve una **pagina di configurazione in italiano** (`http://192.168.4.1`), che di solito il telefono apre da solo;
 3. riceve nome e password della rete di casa, li **prova** e li salva solo se sono giusti;
 4. verifica il collegamento (associazione, indirizzo IP, DNS) e poi chiede gli **eventi di oggi** al calendario Google, se è collegato; altrimenti fa la prova HTTPS;
-5. **sincronizza l'ora** con NTP (fuso italiano, ora legale compresa) e mostra l'esito con l'ora del prossimo aggiornamento;
-6. entra nel **ciclo orario**: deep sleep, risveglio **poco dopo ogni ora piena** (30 s), collegamento alla rete, sincronizzazione dell'ora, richiesta degli eventi, meteo ogni 3 ore, schermata di prova con meteo ed eventi, di nuovo deep sleep. Ai risvegli il portale **non** si apre: per riconfigurare la cornice si preme RESET.
+5. **sincronizza l'ora** con NTP (fuso italiano, ora legale compresa) e, se rete e calendario funzionano, mostra **subito la giornata**; altrimenti l'esito con l'ora del prossimo aggiornamento;
+6. entra nel **ciclo orario**: deep sleep, risveglio **poco dopo ogni ora piena** (30 s), collegamento alla rete, sincronizzazione dell'ora, richiesta degli eventi, meteo ogni 3 ore, schermata della giornata, di nuovo deep sleep. Ai risvegli il portale **non** si apre: per riconfigurare la cornice si preme RESET.
 
-La v0.5 aggiunge il **meteo del giorno** da Open-Meteo, per il comune scelto nella pagina (vedi "Meteo"). Il firmware legge il calendario tramite uno **script Google** nell'account di chi usa la cornice: la guida per prepararlo è in [google-script/README.md](google-script/README.md). Il collegamento si fa incollando un **codice unico** nella pagina della cornice. Schermata definitiva, lettere accentate sul display e batteria arriveranno nelle versioni successive.
+La v0.6 aggiunge la **schermata della giornata** (data, meteo, eventi, evento in corso o prossimo in evidenza) con le lettere accentate, dentro la zona lasciata libera dal passe-partout. Dopo un errore di rete restano visibili gli **ultimi eventi ricevuti**. Il meteo viene da Open-Meteo, per il comune scelto nella pagina (vedi "Meteo"). Il firmware legge il calendario tramite uno **script Google** nell'account di chi usa la cornice: la guida per prepararlo è in [google-script/README.md](google-script/README.md). Il collegamento si fa incollando un **codice unico** nella pagina della cornice. L'alimentazione a batteria arriverà nelle versioni successive.
 
-Specifiche: [v0.5](docs/specs/almanacco-spec-fw-v0.5-meteo.md) (questa versione), [v0.4](docs/specs/almanacco-spec-fw-v0.4-eventi.md), [v0.3.1](docs/specs/almanacco-spec-fw-v0.3.1-ntp-puntualita.md), [v0.3](docs/specs/almanacco-spec-fw-v0.3-ora-risveglio.md), [v0.2](docs/specs/almanacco-spec-fw-v0.2-wifi.md), [v0.1](docs/specs/almanacco-spec-fw-v0.1-hello-world.md).
+Specifiche: [v0.6](docs/specs/almanacco-spec-fw-v0.6-giornata.md) (questa versione), con il [centramento del display](docs/specs/almanacco-spec-fw-v0.6-centramento.md), [v0.5](docs/specs/almanacco-spec-fw-v0.5-meteo.md), [v0.4](docs/specs/almanacco-spec-fw-v0.4-eventi.md), [v0.3.1](docs/specs/almanacco-spec-fw-v0.3.1-ntp-puntualita.md), [v0.3](docs/specs/almanacco-spec-fw-v0.3-ora-risveglio.md), [v0.2](docs/specs/almanacco-spec-fw-v0.2-wifi.md), [v0.1](docs/specs/almanacco-spec-fw-v0.1-hello-world.md).
 
 ## Hardware
 
@@ -78,7 +78,7 @@ La flash da 4 MB è divisa in zone dalla **tabella delle partizioni**. Dalla v0.
 | `spiffs` | 128 KB | File system, oggi non usato |
 | `coredump` | 64 KB | Diagnostica dopo un crash |
 
-La tabella predefinita della LOLIN D32 aveva zone firmware da 1,25 MB, che il firmware v0.2 riempiva al 99,9%. Con `min_spiffs.csv` la v0.2 occupava 1 309 392 byte su 1 966 080 (66,6%); la v0.3 1 353 969 byte (68,9%); la v0.3.1 1 362 129 byte (69,3%); la v0.4 1 437 257 byte (73,1%); la v0.5 occupa **1 533 901 byte (78,0%)**: restano circa 420 KB. Si è scelta questa invece di `huge_app.csv` (3 MB, ma una zona sola e niente OTA) per tenere aperto l'aggiornamento della cornice senza cavo: Almanacco non avrà un server proprio, quindi gli aggiornamenti arriveranno dalle release su GitHub, via USB e in futuro scaricati dalla cornice stessa.
+La tabella predefinita della LOLIN D32 aveva zone firmware da 1,25 MB, che il firmware v0.2 riempiva al 99,9%. Con `min_spiffs.csv` la v0.2 occupava 1 309 392 byte su 1 966 080 (66,6%); la v0.3 1 353 969 byte (68,9%); la v0.3.1 1 362 129 byte (69,3%); la v0.4 1 437 257 byte (73,1%); la v0.5 1 533 901 byte (78,0%); la v0.6 occupa **1 593 633 byte (81,1%)**, di cui 47 KB di font e icone: restano circa 360 KB. L'ambiente rapido, con le verifiche automatiche, arriva all'85,1%. Si è scelta questa invece di `huge_app.csv` (3 MB, ma una zona sola e niente OTA) per tenere aperto l'aggiornamento della cornice senza cavo: Almanacco non avrà un server proprio, quindi gli aggiornamenti arriveranno dalle release su GitHub, via USB e in futuro scaricati dalla cornice stessa.
 
 **Cambiando tabella delle partizioni bisogna cancellare la flash** prima di caricare il firmware (`pio run -t erase`, poi `pio run -t upload`): le impostazioni salvate si perdono e la password dell'hotspot viene rigenerata.
 
@@ -164,9 +164,11 @@ La data chiesta è quella dell'**ora piena di riferimento**, non quella dell'oro
 
 ### Sul display
 
-- Al massimo 8 eventi, poi `... e altri N`. Quelli già finiti all'ora piena di riferimento non si mostrano; in seriale compaiono tutti, con `(concluso)`.
-- Fino alla v0.6 ogni carattere non ASCII diventa un `?`. In seriale i titoli sono in UTF-8.
-- Dopo un errore: `Eventi non disponibili`, l'ultimo aggiornamento riuscito con la sua data e il motivo dell'errore. Mai un elenco vecchio.
+- **Al massimo 7 eventi**, se ci stanno; altrimenti fino a 6 e `e altri N impegni`. Quelli già finiti all'ora piena di riferimento non si mostrano; in seriale compaiono tutti, con `(concluso)`.
+- Il primo evento con orario non ancora finito, cioè quello in corso o il prossimo, è su una **fascia nera**.
+- I titoli stanno su due righe al massimo. I font hanno 202 caratteri: ASCII, lettere accentate dell'Europa occidentale e virgolette tipografiche. Le altre lettere latine perdono l'accento (`Jovanović` → `Jovanovic`), le emoji si omettono, il resto diventa `?`. In seriale i titoli restano in UTF-8.
+- L'ultima risposta valida si conserva in **memoria RTC** (fino a 20 eventi, titoli di 60 caratteri) e la schermata si disegna sempre da lì. **Dopo un errore gli eventi restano**, e in fondo si legge `Non aggiornato dalle HH:MM`. La lista vale solo per il suo giorno: a mezzanotte, senza rete, diventa `Eventi non disponibili`.
+- Se Google rifiuta il codice compare `Codice del calendario rifiutato: premi RESET`.
 
 Con il calendario collegato, "Aggiornato alle" e il contatore dei falliti riguardano gli **eventi**; senza calendario, la sincronizzazione dell'ora come nella v0.3.
 
@@ -194,7 +196,7 @@ Si scrive il comune nella sezione "Meteo" della pagina. Dopo la prova di WiFi e 
 
 ### Sul display
 
-Minima e massima del giorno, condizioni peggiori **da adesso a mezzanotte** (cielo e pioggia, neve, nebbia) con l'ora, probabilità massima di pioggia. Con il blocco del meteo gli eventi mostrati sono al massimo 6 invece di 8. Soglie della nebbia e altre costanti sono in [include/board_pins.h](include/board_pins.h).
+Condizioni peggiori **da adesso a mezzanotte** (cielo e pioggia, neve, nebbia) con l'ora, minima e massima del giorno, probabilità massima di pioggia e un'icona, quella della condizione più importante. Soglie della nebbia e altre costanti sono in [include/board_pins.h](include/board_pins.h).
 
 ### Attribuzione e limiti d'uso
 
@@ -258,7 +260,7 @@ La seriale stampa all'avvio `Causa dell'avvio`, `Causa del risveglio` e `Memoria
 6. Meteo, se è il momento di scaricarlo.
 7. WiFi spento **prima** del refresh del display.
 8. Calcolo del meteo; ritardo sull'ora piena, deriva misurata e deriva stimata, se l'ora è arrivata.
-9. Schermata "Prova degli eventi": ultimo aggiornamento riuscito, meteo, eventi, risvegli e falliti, radio accesa, deriva stimata, prossimo aggiornamento.
+9. Schermata della giornata, dalla lista in memoria RTC. Risvegli, radio, deriva, motivo di un errore e prossimo aggiornamento restano solo in seriale.
 10. Deep sleep fino all'ora piena successiva più il margine, con la durata corretta; PWR bloccato basso.
 
 In caso di errore non si riprova nella stessa veglia: la cornice tiene l'ora interna e dorme fino al prossimo aggiornamento.
@@ -275,15 +277,15 @@ In caso di errore non si riprova nella stessa veglia: la cornice tiene l'ora int
 
 ## Procedura di prova al banco
 
-La procedura della v0.5 è nel §11 della [specifica](docs/specs/almanacco-spec-fw-v0.5-meteo.md), con l'ambiente `lolin_d32_fast`. In breve:
+La procedura della v0.6 è nel §12 della [specifica](docs/specs/almanacco-spec-fw-v0.6-giornata.md), con gli ambienti `lolin_d32_demo` e `lolin_d32_fast`. In breve:
 
 1. Prepara lo script con [google-script/README.md](google-script/README.md); esegui `configura`, `verifica` e `provaOggi`.
 2. Cablaggio invariato; batteria scollegata; D32 via USB.
 3. Caricamento **senza erase** (rete e password dell'hotspot restano): `pio run -e lolin_d32_fast -t upload`.
 4. `pio device monitor --filter time --filter log2file`, poi RESET.
-5. Casi del §10 della specifica nell'ordine 2, 3, 5, 6, 4, 7, 8, 10, 9, 11, 12.
+5. Casi del §11 della specifica, nell'ordine.
 
-All'avvio dal portale la seriale deve finire le verifiche con `Verifiche: 217 OK, 0 ERRORE`. A ogni risveglio (numeri di esempio):
+All'avvio dal portale la seriale deve finire le verifiche con `Verifiche: 277 OK, 0 ERRORE`. A ogni risveglio (numeri di esempio):
 
 ```
 Calendario: collegato
@@ -436,7 +438,7 @@ L'immagine resta visibile senza alimentazione: **stacca l'USB prima di centrare*
 - lungo un lato deve restare la stessa da un'estremità all'altra, altrimenti il display è ruotato;
 - per correggere, muovi il cartoncino **verso il lato dove si vedono meno linee**, senza premere sul vetro.
 
-Se il cartoncino non si può spostare (per esempio per il cavetto), si sposta il disegno: `MAT_OFFSET_X_PX` e `MAT_OFFSET_Y_PX` in [include/board_pins.h](include/board_pins.h), circa 5 px per millimetro, positivi verso destra e verso il basso. Sulla cornice di prova l'apertura è circa 3 mm a destra del centro, quindi il valore orizzontale è 15. Oggi lo spostamento vale solo per la modalità centramento.
+Se il cartoncino non si può spostare (per esempio per il cavetto), si sposta il disegno: `MAT_OFFSET_X_PX` e `MAT_OFFSET_Y_PX` in [include/board_pins.h](include/board_pins.h), circa 5 px per millimetro, positivi verso destra e verso il basso. Sulla cornice di prova l'apertura è circa 3 mm a destra del centro, quindi il valore orizzontale è 15. Lo spostamento vale solo per la modalità centramento: le altre schermate usano i quattro margini della **zona sicura**, `SAFE_MARGIN_..._PX` nello stesso file, misurati con il passe-partout montato.
 
 Alla fine ricarica il firmware normale con `pio run -t upload`, **senza** `erase`: rete, calendario e località sono ancora salvati. Se invece il display resterà inutilizzato a lungo, usa la modalità pulizia.
 
@@ -450,17 +452,18 @@ Margini e misure dei tratti sono costanti all'inizio di [src/center_target.cpp](
 pio run -e lolin_d32_demo -t upload
 ```
 
-Le prime sette si confrontano con le immagini in [docs/specs/almanacco-v0.6-scene](docs/specs/almanacco-v0.6-scene); nella 5 il messaggio è ora su una riga sola, per una correzione successiva della specifica. La scena 8 serve a controllare l'icona "poco nuvoloso".
+Le prime sette si confrontano con le immagini in [docs/specs/almanacco-v0.6-scene](docs/specs/almanacco-v0.6-scene); il messaggio della 5 e la riga in fondo sono diversi per correzioni successive della specifica. La scena 8 serve a controllare l'icona "poco nuvoloso".
 
 ## Limiti noti
 
 - **v0.5 collaudata al banco il 29/12/2026** con il ciclo di 2 minuti: esiti e misure nel §13 della specifica. Non provati una giornata con più di 6 eventi insieme al meteo e Open-Meteo irraggiungibile con gli eventi riusciti.
-- **Un solo tentativo per risveglio**: un errore di rete anche brevissimo lascia `Eventi non disponibili` fino all'ora dopo. Visto due volte al banco con guasti veri; accettato per la v0.5.
+- **v0.6 collaudata al banco il 29/12/2026** con il ciclo di 2 minuti: esiti e misure nel §15 della specifica. **Rinviati al collaudo finale**, prima della 1.0: lettura da un metro, internet assente, schermate 2 e 3 sul display, stacco dell'USB.
+- **Dopo un errore si può vedere un appuntamento spostato o cancellato**, fino al primo aggiornamento riuscito. Dopo un RESET senza rete la lista è vuota.
+- **Un solo tentativo per risveglio**: dopo un errore di rete si riprova all'ora dopo.
 - **Soglie della nebbia** scelte per il progetto, da riguardare nel rodaggio.
 - **v0.4 collaudata al banco il 27/12/2026** con il ciclo di 2 minuti: esiti e misure nel §12 della specifica. Non provati una giornata con 20 eventi e, sulla scheda, lo scorrimento della pagina fino all'esito, aggiunto dopo.
 - **La chiave è l'unica protezione degli eventi**, ed è in chiaro nella flash come la password del WiFi. In caso di dubbio si esegue `nuovaChiave`.
 - **Radio accesa più a lungo** rispetto alla v0.3.1: due connessioni HTTPS e l'esecuzione dello script. Al banco 7,0-9,7 s, contro 3,3-3,9 s.
-- **Dopo un errore gli eventi precedenti non si conservano.**
 - **Password della rete in chiaro nella flash** (limite accettato nel prototipo, §10 della specifica). Chi ha la scheda in mano può leggerla.
 - Il collegamento alla rete di casa sposta l'hotspot sul canale del router: il telefono può staccarsi per un momento.
 - **Ciclo reale a 60 minuti non collaudato**: solo la prova rapida a 2 minuti; la logica oraria è coperta dalle verifiche automatiche. Da osservare nel rodaggio a batteria: ritardo sull'ora intorno ai 30 s, deriva stimata stabile, nessun `anticipo non corretto`, breve sonno dopo l'NTP al primo risveglio dopo il portale se l'anticipo supera i 38 s circa.

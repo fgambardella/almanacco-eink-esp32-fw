@@ -12,12 +12,8 @@
 
 #include <Arduino.h>
 
-#include "connectivity_check.h"
-#include "cycle_state.h"
 #include "day_layout.h"
-#include "event_source.h"
 #include "setup_check.h"
-#include "weather_summary.h"
 
 namespace screens {
 
@@ -51,15 +47,5 @@ RefreshOutcome showResult(const String& wifiSsid, const setup_check::Outcome& re
 
 // Schermata 3 "Configurazione non completata".
 RefreshOutcome showNotConfigured();
-
-// Schermata 4 "Prova degli eventi", a ogni risveglio dal timer. Dopo un
-// aggiornamento riuscito elenca gli eventi non ancora conclusi all'ora piena
-// di riferimento (refMin, -1 se manca); dopo un errore dice che non sono
-// disponibili e non mostra mai un elenco. linked = calendario collegato: se
-// non lo è, la schermata è quella della v0.3.1. weather è il blocco del
-// meteo, vuoto se la località non è impostata.
-RefreshOutcome showCycle(const cycle_state::State& st, bool linked,
-                         const event_source::EventList& events, int16_t refMin,
-                         const weather_summary::Lines& weather, const String& nextUpdateLine);
 
 }  // namespace screens

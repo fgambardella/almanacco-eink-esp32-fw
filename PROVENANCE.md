@@ -4,7 +4,7 @@ Il firmware di Almanacco è scritto **senza consultare il codice di altri proget
 
 Questo file si aggiorna a ogni versione.
 
-## v0.6.0 "Schermata della giornata" (29 dicembre 2026, in corso)
+## v0.6.0 "Schermata della giornata" (29 dicembre 2026)
 
 **Implementazione**: Claude Code (modello Claude Opus 5.6, Anthropic), in una sessione nuova, sotto la supervisione di Flavio Gambardella, a partire dalla specifica [docs/specs/almanacco-spec-fw-v0.6-giornata.md](docs/specs/almanacco-spec-fw-v0.6-giornata.md) e dalle sue immagini di riferimento. Nessun progetto di calendario e-ink è stato cercato, aperto o consultato, comprese icone e font. Nessuna libreria nuova nel firmware.
 

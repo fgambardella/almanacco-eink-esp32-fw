@@ -39,58 +39,6 @@ bool isConcluded(bool allDay, int16_t startMin, int16_t endMin, int16_t refMin) 
   return endMin <= refMin;
 }
 
-Visible select(const EventList& list, int16_t refMin, size_t maxShown) {
-  static_assert(EVENTS_SHOWN_WITH_WEATHER <= EVENTS_SHOWN_MAX, "index non basterebbe");
-  Visible v = {};
-  for (uint8_t i = 0; i < list.count; ++i) {
-    if (isConcluded(list.events[i], refMin)) {
-      ++v.concluded;
-    } else if (v.shown < maxShown && v.shown < EVENTS_SHOWN_MAX) {
-      v.index[v.shown++] = i;
-    }
-  }
-  v.others = static_cast<uint16_t>(list.total - v.concluded - v.shown);
-  return v;
-}
-
-const char* emptyText(const EventList& list, const Visible& v) {
-  if (list.total == 0) {
-    return "Nessun evento oggi";
-  }
-  return v.shown == 0 && v.others == 0 ? "Nessun altro evento oggi" : nullptr;
-}
-
-void formatWhen(char* out, size_t size, const Event& e) {
-  char start[8];
-  char end[8];
-  formatHhmm(start, sizeof(start), e.startMin);
-  formatHhmm(end, sizeof(end), e.endMin);
-  if (e.allDay || (e.startMin == kOutsideDay && e.endMin == kOutsideDay)) {
-    snprintf(out, size, "Tutto il giorno");
-  } else if (e.startMin == kOutsideDay) {
-    snprintf(out, size, "fino alle %s", end);
-  } else if (e.endMin == kOutsideDay) {
-    snprintf(out, size, "dalle %s", start);
-  } else {
-    snprintf(out, size, "%s-%s", start, end);
-  }
-}
-
-void toAscii(char* out, size_t size, const char* utf8) {
-  size_t n = 0;
-  for (; *utf8 != '\0' && n + 1 < size; ++utf8) {
-    const uint8_t c = static_cast<uint8_t>(*utf8);
-    if (c >= 0x20 && c < 0x7F) {
-      out[n++] = static_cast<char>(c);
-    } else if ((c & 0xC0) != 0x80) {
-      // Primo byte di un carattere non ASCII; i byte di continuazione
-      // (10xxxxxx) si saltano, così resta un solo "?" per carattere.
-      out[n++] = '?';
-    }
-  }
-  out[n] = '\0';
-}
-
 void print(const event_source::Result& r, const EventList& list, int16_t refMin) {
   Serial.printf("Eventi: script %lu ms, risposta %lu ms, totale %lu ms, %u byte, "
                 "memoria libera minima %lu KB\n",

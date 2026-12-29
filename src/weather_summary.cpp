@@ -3,8 +3,6 @@
 
 #include "weather_summary.h"
 
-#include <ctype.h>
-#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -217,19 +215,6 @@ Conditions conditions(const Summary& s) {
   return c;
 }
 
-__attribute__((format(printf, 3, 4)))
-void addLine(Lines& lines, bool indented, const char* format, ...) {
-  if (lines.count >= kMaxLines) {
-    return;
-  }
-  Line& l = lines.line[lines.count++];
-  l.indented = indented;
-  va_list args;
-  va_start(args, format);
-  vsnprintf(l.text, sizeof(l.text), format, args);
-  va_end(args);
-}
-
 // Inizio dell'ora che contiene t. Lo scarto del fuso italiano è di ore
 // intere, quindi l'ora UTC e quella locale cominciano insieme.
 int64_t hourStart(int64_t t) {
@@ -330,50 +315,6 @@ bool isStale(const Forecast& f, int64_t referenceS, uint32_t intervalS) {
     last -= intervalS;
   }
   return f.fetchedForS < last;
-}
-
-Lines buildLines(const Summary& s, const char* staleTime) {
-  Lines lines = {};
-  if (!s.available) {
-    addLine(lines, false, "Meteo non disponibile");
-    return lines;
-  }
-  if (s.hasTemps) {
-    addLine(lines, false, "Min %d, max %d", s.minC, s.maxC);
-  }
-
-  const Conditions c = conditions(s);
-  // Una sola condizione che dura fino a sera sta da sola, senza titolo. Il
-  // sereno non ha mai un'ora: se è l'unica condizione, vale per tutte.
-  if (c.count == 1 && (c.onlyClear || c.item[0].worst->untilEvening)) {
-    char name[kLineSize];
-    snprintf(name, sizeof(name), "%s", c.item[0].name);
-    name[0] = static_cast<char>(toupper(static_cast<unsigned char>(name[0])));
-    addLine(lines, false, "%.30s fino a sera", name);
-  } else if (c.count > 0) {
-    addLine(lines, false, "Condizioni peggiori previste:");
-    for (size_t i = 0; i < c.count; ++i) {
-      if (c.item[i].worst->untilEvening) {
-        addLine(lines, true, "%s fino a sera", c.item[i].name);
-      } else {
-        addLine(lines, true, "%s, ore %02u", c.item[i].name,
-                static_cast<unsigned>(c.item[i].worst->hour));
-      }
-    }
-  }
-
-  if (s.hasProbability) {
-    // È una probabilità di precipitazione in generale (§7.3).
-    const char* label = s.snow.present ? "Pioggia o neve" : "Pioggia";
-    addLine(lines, false, s.probability == 0 ? "%s: %u%%" : "%s: fino al %u%%", label,
-            static_cast<unsigned>(s.probability));
-  }
-  if (staleTime != nullptr) {
-    addLine(lines, false, "da Open-Meteo, dati delle %s", staleTime);
-  } else {
-    addLine(lines, false, "da Open-Meteo");
-  }
-  return lines;
 }
 
 DayTexts buildDayTexts(const Summary& s, const char* staleTime) {

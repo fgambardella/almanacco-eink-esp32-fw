@@ -9,14 +9,12 @@
 
 #include <string.h>
 
-#include <initializer_list>
 #include <memory>
 #include <new>
 
 #include "calendar_code.h"
 #include "event_source.h"
 #include "event_source_google.h"
-#include "event_view.h"
 #include "http_reader.h"
 
 namespace self_check {
@@ -35,10 +33,6 @@ void report(const char* group, const char* name, const char* got, const char* ex
   ++*(pass ? g_ok : g_errors);
   Serial.printf("Verifica %s (%s): %s; atteso %s: %s\n", group, name, got, expected,
                 pass ? "OK" : "ERRORE");
-}
-
-void reportText(const char* group, const char* name, const char* got, const char* expected) {
-  report(group, name, got, expected, strcmp(got, expected) == 0);
 }
 
 const char* errorText(Error e) {
@@ -332,107 +326,6 @@ void runHttpCases() {
   }
 }
 
-// --- Filtro e testi -----------------------------------------------------------------
-
-// Evento senza titolo: Event occupa oltre 300 byte e qui riempirebbe lo
-// stack.
-struct Slot {
-  bool allDay;
-  int16_t startMin;
-  int16_t endMin;
-};
-
-void setEvent(Event& e, const Slot& s) {
-  e.title[0] = '\0';
-  e.allDay = s.allDay;
-  e.startMin = s.startMin;
-  e.endMin = s.endMin;
-}
-
-void setEvents(EventList& list, std::initializer_list<Slot> events) {
-  list.count = 0;
-  for (const Slot& e : events) {
-    setEvent(list.events[list.count++], e);
-  }
-  list.total = list.count;
-  list.ignored = 0;
-}
-
-// Posizioni mostrate, per esempio "2,3,4".
-void visibleText(char* out, size_t size, const event_view::Visible& v) {
-  size_t n = 0;
-  out[0] = '\0';
-  for (uint8_t i = 0; i < v.shown && n < size; ++i) {
-    n += snprintf(out + n, size - n, "%s%u", i > 0 ? "," : "", static_cast<unsigned>(v.index[i]));
-  }
-}
-
-void runViewCases() {
-  char text[48];
-  event_view::toAscii(text, sizeof(text), "Perch\xC3\xA9 Niccol\xC3\xB2");
-  reportText("titolo ASCII", "accenti", text, "Perch? Niccol?");
-  event_view::toAscii(text, sizeof(text), "\xF0\x9F\x8E\x82 torta");  // aggiunto
-  reportText("titolo ASCII", "emoji", text, "? torta");
-
-  EventList& list = event_source::sharedList();
-  setEvents(list, {{false, 540, 600},
-                   {false, 600, 660},
-                   {false, 540, 720},
-                   {false, 660, 720},
-                   {false, 930, 975}});
-  visibleText(text, sizeof(text), event_view::select(list, 660));
-  reportText("eventi conclusi", "riferimento 11:00", text, "2,3,4");
-  visibleText(text, sizeof(text), event_view::select(list, -1));  // aggiunto
-  reportText("eventi conclusi", "senza riferimento", text, "0,1,2,3,4");
-
-  setEvents(list, {{true, kOutsideDay, kOutsideDay},
-                   {false, 540, kOutsideDay},
-                   {false, 540, 1440}});
-  visibleText(text, sizeof(text), event_view::select(list, 660));
-  reportText("eventi conclusi", "tutto il giorno, fine domani, fine 24:00", text, "0,1,2");
-
-  setEvents(list, {{false, 630, 630}, {false, 660, 660}});
-  visibleText(text, sizeof(text), event_view::select(list, 660));
-  reportText("eventi conclusi", "durata zero 10:30 e 11:00", text, "1");
-
-  const auto empty = [&](int16_t ref) {
-    const char* t = event_view::emptyText(list, event_view::select(list, ref));
-    return t != nullptr ? t : "elenco";
-  };
-  setEvents(list, {{false, 540, 600}});
-  reportText("giornata", "riferimento 23:00, evento 09:00-10:00", empty(1380),
-             "Nessun altro evento oggi");
-  reportText("giornata", "evento ancora da mostrare", empty(540), "elenco");  // aggiunto
-  setEvents(list, {});
-  reportText("giornata", "nessun evento", empty(1380), "Nessun evento oggi");  // aggiunto
-
-  // Aggiunto: 23 eventi nel giorno, 20 ricevuti, 2 conclusi, 8 mostrati.
-  list.count = EVENTS_MAX_COUNT;
-  list.total = 23;
-  for (uint8_t i = 0; i < list.count; ++i) {
-    setEvent(list.events[i], i < 2 ? Slot{false, 480, 540} : Slot{false, 720, 780});
-  }
-  const event_view::Visible v = event_view::select(list, 660);
-  snprintf(text, sizeof(text), "%u mostrati, altri %u", static_cast<unsigned>(v.shown),
-           static_cast<unsigned>(v.others));
-  reportText("giornata", "elenco lungo", text, "8 mostrati, altri 13");
-
-  struct WhenCase {
-    int16_t start;
-    int16_t end;
-    const char* expected;
-  };
-  static constexpr WhenCase kWhen[] = {{kOutsideDay, 660, "fino alle 11:00"},
-                                       {1260, kOutsideDay, "dalle 21:00"},
-                                       {kOutsideDay, kOutsideDay, "Tutto il giorno"},
-                                       {1260, 1440, "21:00-24:00"}};
-  for (const WhenCase& c : kWhen) {  // aggiunti
-    setEvent(list.events[0], {false, c.start, c.end});
-    event_view::formatWhen(text, sizeof(text), list.events[0]);
-    reportText("orario", c.expected, text, c.expected);
-  }
-}
-
 // §5.2, tabella del salvataggio del codice nuovo (aggiunti).
 void runSaveCases() {
   struct Case {
@@ -465,7 +358,6 @@ void runEventCases(int* ok, int* errors) {
   runRedirectCases();
   runResponseCases();
   runHttpCases();
-  runViewCases();
   runSaveCases();
 }
 

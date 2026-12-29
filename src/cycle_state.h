@@ -17,6 +17,7 @@
 
 #include "connectivity_check.h"
 #include "event_source.h"
+#include "event_store.h"
 #include "weather_source.h"
 
 namespace cycle_state {
@@ -116,10 +117,8 @@ struct State {
   uint32_t uncorrectedCount;  // anticipi non corretti (già MAX_SHORT_SLEEPS brevi sonni)
 
   Outcome lastOutcome;
-  int lastWifiReason;        // codice WiFi dell'ultimo errore di associazione
   event_source::Error lastEventError;  // errore degli eventi, se lastOutcome è kEvents
   int lastEventHttpStatus;             // codice HTTP, se l'errore è kHttpStatus
-  int64_t lastAttemptS;      // istante dell'ultimo tentativo (ora interna)
   uint32_t lastRadioMs;      // radio accesa nell'ultimo tentativo
 
   // Meteo di oggi e domani, conservato tra uno scaricamento e l'altro. Non
@@ -128,6 +127,10 @@ struct State {
   // Uno scaricamento previsto non è riuscito, o non si è potuto tentare: si
   // riprova al prossimo aggiornamento.
   bool weatherFailed;
+
+  // Ultima risposta valida degli eventi (§5 della v0.6), circa 1,3 KB. La
+  // schermata si disegna sempre da qui; un errore non la modifica.
+  event_store::List events;
 
   Stats stats;
 };
@@ -148,9 +151,9 @@ int64_t realNowUs();
 // Esito della prova di connettività tradotto in quello del ciclo.
 Outcome outcomeFromCheck(const connectivity_check::Result& check);
 
-// Testo breve dell'esito dell'ultimo tentativo, solo ASCII (display e
-// seriale), con il codice per gli errori WiFi generici e HTTP.
-void formatLastOutcome(char* out, size_t size);
+// true se l'ultimo tentativo è fallito perché Google rifiuta il collegamento
+// (chiave errata, accesso negato, HTTP 404): serve un codice nuovo.
+bool codeRejected();
 
 // Testo breve di un passo della rete o dell'ora (mai kEvents).
 const char* outcomeText(Outcome outcome);

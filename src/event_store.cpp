@@ -26,11 +26,8 @@ void store(List& out, const event_source::EventList& list) {
 }
 
 bool isValidFor(const List& list, int64_t referenceS) {
-  if (list.date[0] == '\0') {
-    return false;
-  }
   char date[event_source::kDateSize];
-  return !event_source::requestDate(referenceS, date) || strcmp(date, list.date) == 0;
+  return event_source::requestDate(referenceS, date) && strcmp(date, list.date) == 0;
 }
 
 }  // namespace event_store

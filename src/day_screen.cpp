@@ -103,6 +103,7 @@ void draw(Adafruit_GFX& gfx, const Layout& layout, uint16_t black, uint16_t whit
   }
   c.text(fonts::piccolo_forte_17, layout.notice, black);
   c.text(fonts::piccolo_17, layout.update, black);
+  c.text(fonts::piccolo_17, layout.version, black, layout.versionX);
 }
 
 }  // namespace day_screen
