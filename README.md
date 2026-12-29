@@ -397,7 +397,8 @@ Quando il display è bianco, **stacca l'USB e riponi il pannello**.
 
 ## Limiti noti
 
-- **v0.5 non ancora collaudata al banco**: calcolo e lettura del meteo sono coperti dalle verifiche automatiche; tempi, memoria libera e radio accesa sono da misurare.
+- **v0.5 collaudata al banco il 29/12/2026** con il ciclo di 2 minuti: esiti e misure nel §13 della specifica. Non provati una giornata con più di 6 eventi insieme al meteo e Open-Meteo irraggiungibile con gli eventi riusciti.
+- **Un solo tentativo per risveglio**: un errore di rete anche brevissimo lascia `Eventi non disponibili` fino all'ora dopo. Visto due volte al banco con guasti veri; accettato per la v0.5.
 - **Soglie della nebbia** scelte per il progetto, da riguardare nel rodaggio.
 - **v0.4 collaudata al banco il 27/12/2026** con il ciclo di 2 minuti: esiti e misure nel §12 della specifica. Non provati una giornata con 20 eventi e, sulla scheda, lo scorrimento della pagina fino all'esito, aggiunto dopo.
 - **La chiave è l'unica protezione degli eventi**, ed è in chiaro nella flash come la password del WiFi. In caso di dubbio si esegue `nuovaChiave`.

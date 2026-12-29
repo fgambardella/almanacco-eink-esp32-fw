@@ -358,14 +358,54 @@ Riga finale `Verifiche: N OK, M ERRORE`. Chi implementa può aggiungere casi, no
 
 ## 12. Limiti noti e decisioni rinviate
 
-- **Terza connessione HTTPS** 8 volte al giorno: aumento della radio accesa da misurare qui.
+- **Terza connessione HTTPS** 8 volte al giorno: circa 1,9 s di radio in più a ogni scaricamento (§13).
 - **Limite per indirizzo IP** di Open-Meteo: motivo per cui il meteo non passa dallo script Google. Il router di casa è 4G e il suo IP pubblico potrebbe essere condiviso: rischio minore, non verificato.
 - **Errore nelle prime lettere del comune**: non si corregge da solo; si riprova. Se nelle prove con utenti non tecnici risultasse un problema, si valuta un elenco dei comuni dentro la pagina, che occupa flash.
 - **CAP**: Open-Meteo dichiara di accettarlo, ma il 28/12/2026 ne riconosceva solo 3 su 21 provati in Italia. Per questo la pagina non lo propone.
 - **Uso commerciale**: l'API gratuita non è ammessa per il prodotto.
 - **Soglie della nebbia**: scelte per il progetto, modificabili come costanti.
 
-## 13. Revisioni
+## 13. Collaudo al banco
+
+Prova del 29/12/2026 (00:10-01:14), eseguita da Flavio Gambardella con la guida di Claude Code, che ha letto il registro della seriale. Firmware v0.5.0, ambiente `lolin_d32_fast`, caricato senza erase. LOLIN D32 alimentata da USB, batteria scollegata. Registro: `logs/device-monitor-261229-001011.log` (non nel repository).
+
+| Caso §10 | Esito | Note |
+| --- | --- | --- |
+| 1. Script | OK | Misure al §3; `verifica` 49 OK, 0 ERRORE; versione pubblicata, eventi ricevuti dalla cornice |
+| 2. Verifiche automatiche | OK | `Verifiche: 217 OK, 0 ERRORE` |
+| 3. Aggiornamento senza perdite | OK | Rete e calendario conservati |
+| 4. Località giusta | OK | Un solo risultato, scelta, `Meteo: OK` |
+| 5. Errori di battitura | OK | "Frosinome": suggerimenti; "Zrosinone": nessun comune; 47121: Forlì |
+| 6. Salta | OK | Provato senza località e con una già salvata, che resta |
+| 7. Ciclo | OK | 16 risvegli di seguito, uno fallito per un guasto vero della rete. Scaricamento ogni 3, più il recupero dopo il guasto |
+| 8. Contenuto | OK | Condizioni, pioggia, minima e massima uguali alla risposta di Open-Meteo per lo stesso comune |
+| 9. Senza calendario | OK | Meteo mostrato con `Calendario non collegato`; ricollegato, gli eventi tornano |
+| 10. RESET | OK | Meteo scaricato di nuovo al primo risveglio |
+| 11. Segreti | OK | Password di casa cercata da Flavio senza mostrarla: 0 righe. Assenti anche chiave, identificativo dello script e coordinate. Compare solo la password dell'hotspot, come previsto |
+| 12. Stacco dell'USB | OK | Ultima schermata rimasta intatta |
+
+Provata anche "Rimuovi la località": il blocco del meteo sparisce e l'evento resta.
+
+**Misure**
+
+| Grandezza | Misure | Minimo | Media | Massimo |
+| --- | --- | --- | --- | --- |
+| Scaricamento del meteo | 12 | 1,5 s | 1,9 s | 4,3 s (limite 6 s) |
+| Ricerca della località, per richiesta | 9 | 1,1 s | 1,6 s | 2,7 s |
+| Eventi, totale | 28 | 4,4 s | 5,8 s | 11,5 s (limite 20 s) |
+| Radio accesa, con scaricamento del meteo | 9 | 8,6 s | 10,6 s | 13,3 s |
+| Radio accesa, senza scaricamento | 13 | 7,5 s | 9,4 s | 13,8 s |
+| Ritardo sull'ora | 23 | -2,7 s | +1,6 s | +3,8 s |
+
+Radio accesa: solo risvegli riusciti e con il calendario collegato. Senza calendario, 3,8 s (una misura). Memoria libera minima: **80 KB** nel ciclo, **47 KB** con l'hotspot acceso. Display: 39 refresh riusciti su 39, circa 3,34 s l'uno.
+
+**Osservazioni**
+
+- **Rete di casa instabile** durante la prova, con due errori veri di collegamento e tempi più lunghi: le medie qui sopra sono probabilmente pessimistiche. Analisi nel [resoconto](../almanacco-fw-v0.5-resoconto.md).
+- **Display**: il 28/12, prima di questa prova, `Busy Timeout!` in tutte le fasi del refresh. Risolto ricontrollando cavi e USB: probabile contatto incerto, non individuato.
+- **Non provati**: ciclo reale a 60 minuti, giornata con più di 6 eventi insieme al meteo, risposta di Open-Meteo assente con eventi riusciti.
+
+## 14. Revisioni
 
 | Versione | Data | Modifica |
 | --- | --- | --- |
@@ -375,6 +415,7 @@ Riga finale `Verifiche: N OK, M ERRORE`. Chi implementa può aggiungere casi, no
 | 0.5.0 | 28/12/2026 | Script Google: confronto automatico di tre versioni della lettura, compreso il servizio Calendar avanzato, con eventi di prova su date fisse (§3, §10, §11) |
 | 0.5.0 | 28/12/2026 | Script Google: esito delle misure e scelta della versione D, servizio Calendar avanzato con la risposta all'invito di chi esegue lo script (§3) |
 | 0.5.0 | 28/12/2026 | Decisione di Flavio: CAP tolto da etichette e messaggi, perché Open-Meteo ne riconosce pochi (§1, §5.1, §5.3, §10, §11, §12) |
+| 0.5.0 | 29/12/2026 | Collaudo al banco (§13). Confermate da Flavio le scelte dell'implementazione, elencate nel [resoconto](../almanacco-fw-v0.5-resoconto.md). Nessun cambiamento al firmware |
 
 ## Appendice A. Dati reali per le verifiche
 
